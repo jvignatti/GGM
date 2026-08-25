@@ -6,9 +6,9 @@ dashboard that reads it. Previous versions kept these in three unrelated places
 served build), which is why a data file could be four months stale without
 anything noticing.
 
-**Status: scaffolding. No code has been moved in yet.** This folder currently
-holds documentation only. Nothing here is wired to anything, and the v1 dashboard
-(`../index.html`) remains the one in daily use — untouched.
+**Status: Stage A of the pipeline is being built.** `master_scrape_v2.py` remains
+the working pipeline and is untouched — v3 runs alongside it until it proves out.
+The v1 dashboard (`../index.html`) remains the one in daily use.
 
 ## Layout
 
@@ -16,10 +16,13 @@ holds documentation only. Nothing here is wired to anything, and the v1 dashboar
 v3/
 ├── README.md            this file
 ├── docs/                reference + audit trail
-│   ├── SCRAPER-AUDIT-2026-08-25.md   live-portal audit, findings F-1..F-23
+│   ├── SCRAPER-AUDIT-2026-08-25.md   live-portal audit, F-1..F-51 / D-1..D-8
+│   ├── PIPELINE-DESIGN.md            cadence, one-script/one-login design
+│   ├── BUILD-PLAN.md                 stages A-G, what each must do
 │   ├── PORTAL-DOM-MAP.md             verified DOM contracts for grants.vermont.gov
 │   └── DATA-SOURCES.md               every input, whether it is used, and by what
-├── scripts/             (empty) pipeline code
+├── scripts/
+│   └── master_scrape_v3.py           the single pipeline script (Stage A in progress)
 └── data/                (empty) generated data — git-ignored, never committed
 ```
 

@@ -484,3 +484,680 @@ from F-6 is operational, not a fix: a `goto()` issued immediately after clicking
 login has settled. Nothing in the pipeline does otherwise today.
 
 Login for audit sessions is handled by the user directly, not by script.
+
+---
+
+## Stage 2 — Amended grant landing page (manual-login session)
+
+Target: `EDUC-2026-RutlandCSD-00003-GR2007-1` (Agreement Executed, 2026-06-11),
+reached from the register's Landing Page URL. Read-only navigation.
+
+### F-24 · `grants_full_scrape.py` reads amended budgets correctly — no change needed
+
+Field lookup is by `data-igx-alias` on `input`/`textarea`/`select`, reading the
+`data-igx-saved` attribute (`get_field`, `grants_full_scrape.py`). The landing page
+carries **36 such aliases**, including the full budget block.
+
+Values read off the amended grant:
+
+| Alias | Column | Value |
+|---|---|---|
+| `lblApvTotal` | **Apv Total** (the correct budget per CLAUDE.md rule 3) | **$51,750.00** |
+| `lblApvProgramTotal` | Apv Program Total (match-inclusive — must not be used) | $64,687.50 |
+| `lblApvMatchTotal` | Apv Match Total | $12,937.50 |
+| `lblFedTotal` | Fed Total (requested) | $97,407.29 |
+| `monApvSalaries` | Apv Salaries | $35,000.00 |
+| `lblIndirectCostsTotal` | Fed Indirect Costs | $12,706.73 |
+
+**Conclusion: the scraper needs no parser change to pick up an amended EDUC budget.**
+The amendment is an ordinary document at an ordinary landing page. All that is
+missing is the grant's presence in the input list — which the register now supplies.
+This reduces the amendment fix to: register → add rows → run subset → re-merge.
+
+### F-25 · Four aliases in the scraper do not exist — 3 columns are empty for every grant
+
+`docStatus`, `docOrganization`, `userRole`, `docDueDate` return nothing.
+Measured across all 114 rows of `Grant Summary.csv`:
+
+| Column | Missing |
+|---|---|
+| `Status` | **114 / 114** |
+| `Your Role` | **114 / 114** |
+| `Due Date` | **114 / 114** |
+| Organization | 0 / 114 *(populated from a different alias)* |
+| Project Title | 0 / 114 |
+
+Three columns have been dead in every extract. The register supplies `Status` and
+`Status Date` directly from the search grid, so this is fixed as a side effect
+rather than needing new scraping.
+
+### F-26 · ⚠ Root cause of LOG-2 — EE landing pages use different budget aliases
+
+`Apv Total` missing in `Grant Summary.csv`, by grant type:
+
+| Type | Rows | `Apv Total` missing |
+|---|---|---|
+| EDUC | 48 | 0 |
+| DRE | 11 | 0 |
+| TRCC | 7 | 0 |
+| **EE** | **48** | **48 — all of them** |
+
+Every EE grant is missing `Apv Total` and `Apv Match Total`, while
+`Apv Program Total` is populated. This is exactly the population LOG-2 describes
+("48 of 596 grants, all FY25 EE"), including `GR1910-1` at $874,604.
+
+`grants_full_scrape.py` defines EE/DRE alias variants **only for the six
+`DETAIL_ALIASES`**. The 24-entry budget-totals block uses single hard-coded
+EDUC/TRCC aliases (`lblApvTotal`, `lblApvMatchTotal`, …). EE landing pages
+evidently name those fields differently, so the scrape returns empty and the
+dashboard falls back to the match-inclusive `Apv Program Total`.
+
+**LOG-2 is therefore a scraper defect, not a dashboard defect.** Fixing the
+dashboard's fallback would only hide it; the budget figure is absent at source.
+
+**Next check:** open an EE grant landing page and enumerate its `data-igx-alias`
+values to recover the correct EE names for the totals block.
+
+### Corrections to earlier entries in this document
+
+- **Stage 2, first pass:** I reported "the landing page has no budget fields",
+  having searched by element `id`. The scraper looks up `data-igx-alias`. The
+  budget block **is** on the landing page. F-24 supersedes.
+- A fill-rate measurement using `.astype(str).replace({"nan":""})` reported every
+  column 114/114 populated, which is false. `.isna()` gives the correct figures
+  used in F-25 and F-26.
+
+---
+
+## Stage 2b — BAADA (`EDUC-2026-BAADA-00031-GR1997-1`)
+
+### F-27 · ⭐ An amendment is a RENAME of the same document — Document GUID is stable
+
+Compared the `documentGUID` in `Grant Summary.csv`'s `Landing Page URL`
+(captured **2026-04-23, before these amendments existed**) against the register's
+Landing Page URL (captured **today, after**):
+
+| Check | Result |
+|---|---|
+| `Grant Summary.csv` rows with a parsable GUID | 114 / 114 |
+| GUID still present in today's register | **114 / 114** |
+| ...of which the **Grant Number changed** | **7** |
+| GUIDs that disappeared | **0** |
+
+All seven renames are the seven amendments, and in every case the GUID is
+**identical** before and after:
+
+```
+EDUC-2026-BAADA-00031-GR1997        -> EDUC-2026-BAADA-00031-GR1997-1
+EDUC-2026-RutlandCSD-00003-GR2007   -> EDUC-2026-RutlandCSD-00003-GR2007-1
+EDUC-2026-VDH-00012-MU0459          -> EDUC-2026-VDH-00012-MU0459-1
+EDUC-2026-VDH-00023-MU0461          -> EDUC-2026-VDH-00023-MU0461-1
+EE-2026-Vergennes -00003-GR2001     -> EE-2026-Vergennes -00003-GR2001-1
+EE-2026-Washington-00013-GR2027     -> EE-2026-Washington-00013-GR2027-1
+EE-2026-Winhall-00014-GR2022        -> EE-2026-Winhall-00014-GR2022-1
+```
+
+The parent number does **not** exist in the portal any more — only the `-1` form.
+
+**This settles the open question in F-23: `Document GUID` survives amendment and
+is the stable key.** (Survival across *signature* is still untested — no grant has
+been signed since the April extract.)
+
+Consequences:
+- The `-1` join machinery — INV-11, FIN-2, `startsWith(gn + '-')` — exists only
+  because the join is keyed on a mutating string. Keyed on GUID it is unnecessary.
+- Merging an old extract with a new one **by Grant Number** produces 7 phantom
+  duplicate grants. Keyed on GUID, they reconcile to 7 updates.
+- The seven amendments are **not new grants that need discovering**. They are
+  grants already in the dataset, under their pre-amendment names.
+
+### F-28 · CORRECTION to F-12 / F-24 — the seven budgets are STALE, not MISSING
+
+Earlier entries (and the v3 commit message) state that the seven amendments have
+"no budget row" and that spend is measured "against a missing denominator". That
+overstates it. The correct position:
+
+- `grants[]` holds each of the seven under its **parent** number with its
+  **2026-04-23** budget.
+- `financial[]` holds the expenditure rows under the **`-1`** name.
+- The dashboard's FIN-2 rule (`startsWith(gn + '-')`) joins parent → `-1`
+  successfully, so the panels do render.
+
+So the defect is **staleness, not absence**: the displayed budget is the
+pre-amendment figure. The size of the error equals whatever the amendment changed.
+
+Measured for BAADA:
+
+| | `Apv Total` |
+|---|---|
+| Parent `GR1997`, `Grant Summary.csv`, 2026-04-23 | $10,000.00 |
+| Amendment `GR1997-1`, portal, today | **$10,000.00** |
+
+**Unchanged.** This amendment altered something other than the approved total —
+the sidebar carries `Amendment Justification` and `Modification Summary` forms
+that would say what. The remaining six are unmeasured; each needs its landing page
+read to know whether its total moved.
+
+### F-29 · Third auxNav sub-window is Risk Assessment — unmapped by the scraper
+
+`div.auxNavSubWindow[data-aux-nav-parent-id="5006133"]` appears on both amended
+grants inspected, holding `Risk Assessment` and `Risk Assessment - A1`. The
+scrapers know only `5000008` (invoices) and `5000009` (QTRs). Risk Assessment has
+never been captured, and is directly relevant to a risk/Signal dashboard.
+
+### F-30 · Amendment-only sidebar forms
+
+Present on amended grants, absent otherwise — a landing-page-level amendment
+indicator independent of the grant-number suffix:
+
+- `Amended Education Grant Agreement`
+- `Amended MOU Education Grant Agreement`
+- `Amendment Justification`
+- `Modification Summary`
+
+Also present and never scraped on any grant: `Project Goals and Objectives`,
+`Project Schedule and Milestones`, `SubGranting Information`, `Budget Summary`,
+`Status History`, `Attachment Repository`, `Risk Assessment`.
+
+---
+
+## Stage 3 — The Financial Reimbursement form is the budget ledger
+
+User-guided navigation: grant -> March invoice -> April invoice -> FR form.
+
+### F-31 · ⭐⭐ CORRECTION to F-24 and F-28 — the landing page NEVER shows the amended budget
+
+The user stated it directly ("the only way to see budget modifications, go to the
+invoice") and the data confirms it. For `EDUC-2026-RutlandCSD-00003-GR2007-1`:
+
+| Source | `Apv Total` / Budget |
+|---|---|
+| Landing page `lblApvTotal`, read **today**, two months after the amendment | $51,750.00 |
+| Invoice FR form, **March onward** | **$76,250.00** |
+
+The landing page still serves the pre-amendment figure. **F-24 is wrong**: adding
+the seven amendments to the grant list and re-running `grants_full_scrape.py`
+would faithfully re-scrape landing pages and return the same stale numbers. It
+would look like a successful fix and change nothing.
+
+**F-28 is also wrong.** It recorded BAADA as a $0 amendment based on (a) the
+landing page, which never updates, and (b) `Financial_Reimbursement_Detail.csv`,
+which was scraped 2026-06-26 and only held BAADA invoices through March — before
+the 2026-07-29 amendment. Read live from the **April** invoice:
+
+| | Through March | **April invoice** |
+|---|---|---|
+| `BgtTotal` | $10,000.00 | **$20,000.00** |
+| `BgtFedShare` | $10,000.00 | **$20,000.00** |
+| `BgtReqMatch` | $0.00 | **$5,000.00** |
+| `FundSourceAward1` | — | $20,000.00 |
+
+BAADA's award **doubled and gained a $5,000 match requirement**. The invoice's
+`SubmitDate` is 07/29/2026 — the same day the amendment was executed — so the
+April invoice was held pending the amendment and then submitted against the new
+budget.
+
+Both of my earlier "unchanged" indicators were stale in different ways. **The FR
+form is the only reliable budget source, and it must be scraped fresh.**
+
+### F-32 · FR form field grammar (111 aliases; verified on BAADA April)
+
+| Prefix | Meaning |
+|---|---|
+| `Bgt*` | Budget |
+| `AdjBgt*` | Adjusted budget |
+| `PE*` | Prior expenditure |
+| `CPE*` | Current-period expenditure |
+| `Bal*` | Balance |
+
+Categories: `Salaries`, `Contract`, `Personal`, `Supplies`, `Travel`, `Equip`,
+`OOE`, `ICTRC`, `OpEx`, `Total`, `FedShare`, `ReqMatch`, `HardMatch`, `SoftMatch`.
+EE grants add `OP` / `DUI` / `DD` suffixed variants; DRE adds `*DRE`.
+
+Fund source, up to three EAs: `FundSourceEA<n>`, `FundSourceAward<n>`,
+`FundSourcePrior<n>`, `FundSourceCurrent<n>`, `FundSourceBalance<n>`.
+For BAADA April: `FundSourceEA1 = NH26402-410`, `FundSourceAward1 = $20,000.00`.
+
+### F-33 · Approval chain — captured already, and easy to wire up backwards
+
+Every field the user asked for is **already in `Financial_Reimbursement_Detail.csv`**.
+Verified against the March BAADA row:
+
+| Field on screen | Alias / column | Value |
+|---|---|---|
+| EA source | `FundSourceEA1` | `NH26402-410` |
+| Subrecipient Authorizing Official | `SubrecipientAO` | `Karren Meyer` |
+| — its date | **`SubmitDate`** | `03/31/2026` |
+| Comments | `Comments` | `MARCH INVOICE LOOKS GOOD 4/1/26 RPB.` |
+| VTrans Program Coordinator | `ProgramCoordSignature` | `Robert Bigelow` |
+| — its date | **`PCSigDate`** | `04/01/2026` |
+| VTrans Program Administrator | `ProgramAdminSignature` | `Danielle Record` |
+| — its date | **`PASigDate`** | `04/01/2026` |
+
+> ⚠ `PA` = Program **Administrator**, `PC` = Program **Coordinator**, and the
+> *subrecipient's* date is `SubmitDate` — **not** `PASigDate`. Wiring these by
+> guesswork produces a plausible but wrong approval chain.
+
+`scrape_financial.py` therefore needs **no new field work**. The entire gap is
+that `merge_json()` never reads its output and it has not run since 2026-06-26.
+
+### F-34 · Fourth auxNav sub-window — `5000007`, the parent link
+
+An invoice's landing page carries
+`div.auxNavSubWindow[data-aux-nav-parent-id="5000007"]` holding its parent
+application with the parent's **GUID** and its **post-amendment** name. Combined
+with F-27, this gives a child->parent walk that never touches a grant-number
+string. Full map:
+
+| parent-id | Contents | Scraped today? |
+|---|---|---|
+| `5000007` | parent application | ❌ |
+| `5000008` | invoices | ✅ |
+| `5000009` | quarterly reports | ✅ |
+| `5006133` | Risk Assessment | ❌ |
+
+### F-35 · ⭐ A SECOND kind of budget change — reallocation, total unchanged
+
+`EDUC-INV-Apr-2026-VTCJC-00167` (parent `EDUC-2026-VTCJC-00014-MU0462`, **not** an
+amendment). Read live from the FR form:
+
+| Category | `AdjBgt*` |
+|---|---|
+| Salaries | **+8,000.00** |
+| Contract | **−46,000.00** |
+| *Personal subtotal* | *−38,000.00* |
+| Supplies | **−30,000.00** |
+| Travel | **+60,000.00** |
+| Other Operating | **+8,000.00** |
+| *OpEx subtotal* | *+38,000.00* |
+| **Total** | **$0.00** |
+
+Money moved out of Contract and Supplies into Travel. `FundFrom = 25`,
+`FundTo = 26` records the fund transfer. `BgtTotal` stays $614,200.00 throughout.
+
+**This change is invisible to every totals-based view:**
+
+| Indicator | Shows the change? |
+|---|---|
+| Landing page `Apv Total` | ❌ never updates |
+| `BgtTotal` / `Norm_Budget` | ❌ $614,200 before and after |
+| `AdjBgtTotal` / `Norm_AdjBudget` | ❌ **$0.00** — the reallocation nets to zero |
+| Per-category `AdjBgt*` | ✅ **only here** |
+
+So there are **two distinct budget-modification types**, and they need different
+detection:
+
+1. **Amendment** — `BgtTotal` steps between invoice periods (BAADA $10,000 →
+   $20,000 at the April invoice). Detect by diffing the series.
+2. **Reallocation** — per-category `AdjBgt*` non-zero while `AdjBgtTotal` is zero
+   (VTCJC April). Detect by scanning categories, never totals.
+
+A dashboard that watches only `Norm_AdjBudget` reports "no budget change" for
+type 2. In the 2026-06-26 extract, 6 of 377 rows carry a category reallocation and
+1 of those has `AdjBgtTotal == 0` — invisible in a totals-only view. Those counts
+are from a two-month-old scrape and are a floor, not the current figure.
+
+Also captured on this form and not on BAADA's: `PESoftMatch` $17,620.36 /
+`CPESoftMatch` $2,968.85 (soft-match tracking), `BgtReqMatch` $153,550.00.
+
+### F-36 · `scrape_financial.py` already navigates by link — no clicking required
+
+Confirmed by reading the script. Its docstring calls it **"v2 Step 2b"** — it was
+written to slot into `master_scrape_v2.py` and never wired in.
+
+```
+reads  Grants_Invoices.csv  (READ-ONLY, never writes it)
+  -> for each row with an http Invoice URL:
+       1. goto Invoice URL   (/DocumentFramework/Index?documentGUID=...)
+       2. find the <a> whose text == "Financial Reimbursement" -> href
+       3. goto that form and parse
+```
+
+`Grants_Invoices.csv` is produced fresh by Step 2 on every run and carries the
+`Invoice URL` column, so the whole FR corpus is reachable without a search, a
+click, or a hand-maintained list. The manual click-path the user demonstrated is
+only how a human reaches it.
+
+**Everything needed for the budget ledger already exists and is already wired to
+its own input. The single missing link is that nothing calls it and
+`merge_json()` never reads its output.**
+
+### F-37 · Incremental mode does not exist in `scrape_financial.py` yet
+
+The script has four batch modes and **none of them skip already-scraped invoices**:
+
+| Mode | Selection |
+|---|---|
+| `TEST` (default) | one invoice per grant type |
+| `SAMPLE` | curated audit batch |
+| `active` | every invoice whose parent is in `list_to_work.xlsx` (FY26) |
+| `all` | every invoice in `Grants_Invoices.csv` with a URL |
+
+There is no read-back of the prior output. Incremental selection has to be added.
+
+### F-38 · ⚠ Incremental keyed on Invoice Number alone would silently lose data
+
+**Invoices mutate after they are first written.** Evidence from this session:
+
+- `EDUC-INV-Apr-2026-BAADA-00236` — the April invoice carries
+  `SubmitDate 07/29/2026`, `PCSigDate 07/31/2026`, `PASigDate 07/31/2026`.
+  Submitted and approved **three months after** its own period. An extract taken
+  before 07/29 would hold that invoice with an empty approval chain, and a
+  number-keyed incremental run would never revisit it.
+- The same invoice's `BgtTotal` went $10,000 -> $20,000 on that submission. A
+  skipped re-scrape keeps the old budget forever.
+
+Current status distribution across 1,133 invoices in `Grants_Invoices.csv`:
+
+| Status | Count |
+|---|---|
+| Payment Processed | 1113 |
+| Invoice in Process | 9 |
+| Accounts Payable Processing | 8 |
+| Invoice Modifications Required | 2 |
+| Program Coordinator In Review | 1 |
+
+Twenty invoices are mid-flight right now, and `Invoice Modifications Required`
+guarantees the row will change.
+
+**Safe rule — re-scrape an invoice if any of:**
+1. it is not in the prior extract, **or**
+2. its current `Invoice Status` is not a terminal state (`Payment Processed`), **or**
+3. its `Invoice Status` differs from the status recorded at last scrape.
+
+⚠ **Blocker for rule 3:** `Financial_Reimbursement_Detail.csv` **does not carry an
+`Invoice Status` column** (it has `Invoice Number`, `Invoice Period`,
+`FR Form URL`, `ScrapedAt`). It must be added before status-aware incremental
+selection is possible.
+
+### F-39 · Sizing — one catch-up run, then near-zero
+
+| | Count |
+|---|---|
+| Invoices in `Grants_Invoices.csv` | 1,133 |
+| Already in the FR extract | 377 |
+| **Never scraped** | **756** |
+| Already scraped but non-terminal | 3 |
+| **A status-aware incremental run would fetch** | **~759** |
+
+The 756 backlog exists because the 2026-06-26 run was an `active` (FY26-only)
+batch. After one catch-up, steady state is small: newly-appeared invoices plus the
+~20 currently in flight. The user's instinct — run from the prior output and fetch
+only what is new — is correct and makes this cheap to run often; it just needs the
+status guard so mutating invoices are not frozen at their first observation.
+
+### F-40 · ⚠ Status History / Attachment Repository are NOT deep-linkable
+
+`Status History`, `Attachment Repository`, `Modification Summary` and `Notes` all
+render as **bare, GUID-less hrefs, identical on every document**:
+
+```
+/DocumentFramework/DocumentStatusHistory
+/DocumentFramework/DocumentAttachments
+/DocumentFramework/DocumentModificationSummary
+/DocumentFramework/DocumentNotes
+```
+
+The server resolves them against whichever document is current in the session.
+Tested explicitly: context was set to `EDUC-INV-Apr-2026-VTCJC-00167`, then
+`DocumentStatusHistory?documentGUID=<BAADA's GUID>&sym=...` was requested.
+
+**Result: the GUID parameter is ignored — the page returned VTCJC's history.**
+
+**Consequence for D-5 (deep links):** a dashboard link pointing at
+`/DocumentFramework/DocumentAttachments` would open **whatever document the
+operator last viewed**, not the intended one — silently, with no error. For
+attachments, which the user flags as very sensitive, that is a
+wrong-record-disclosure hazard, not merely a broken link.
+
+**Correct pattern:** deep-link to the *document landing page* (which **is**
+GUID-addressable and already captured as `Invoice URL` / `Landing Page`), and let
+the operator click through to Attachments or Status History from there. One extra
+click, always the right record. GGM never touches attachment files — it points at
+the document, exactly as the user specified.
+
+### F-41 · Status History content and what it costs
+
+`table#DocumentProcessStepList` — a plain table, columns
+`Status | Date/Time | Person | Notes`. For `EDUC-INV-Apr-2026-VTCJC-00167`:
+
+| Status | Date/Time | Person | Notes |
+|---|---|---|---|
+| Invoice in Process | 6/1/2026 9:54:23 AM | JamieLee Kiley Bedard | |
+| Invoice Submitted | 6/1/2026 10:00:27 AM | JamieLee Kiley Bedard | |
+| Program Coordinator In Review | 6/1/2026 10:00:29 AM | JamieLee Kiley Bedard | |
+| Program Administrator In Review | 6/3/2026 3:18:22 PM | Jean Carlo Vignatti | JCV |
+| Accounts Payable Processing | 6/3/2026 3:29:09 PM | Danielle Record | |
+
+**Cost:** because of F-40 it cannot be fetched standalone. It must follow a visit
+to the parent document, which the FR scrape already does — so it is **one extra
+navigation per invoice**, taking the crawl from 2 page loads to 3 (**+50%**), or
+roughly +760 page loads on the catch-up run.
+
+**Value against what is already free:** the FR form already yields
+`SubmitDate`, `PCSigDate`, `PASigDate`, `ProgramCoordSignature`,
+`ProgramAdminSignature` at zero extra cost. The user has stated that
+**`PCSigDate` alone is what matters** — and that is already captured.
+
+Status History adds only: intermediate transitions, the person per step, and
+per-step `Notes`. **Recommendation: skip it for invoices.** If the transition
+trace is wanted later, apply it to the 177 grant documents rather than the 1,133
+invoices — same information shape, one seventh of the crawl.
+
+### F-42 · ⭐ FR aliases differ by grant type — a naive read is blind to 49% of invoices
+
+Investigating the incremental rule surfaced this. `PCSigDate` appeared missing on
+38 of 377 FR rows. It is not missing — **the FR form uses different alias names per
+grant type**, matching the script's own note ("DRE ~67, EDUC ~111, EE ~152,
+TRCC ~111 fields").
+
+| Concept | EDUC / TRCC | EE | DRE |
+|---|---|---|---|
+| **Budget total** | `BgtTotal` | **`BgtTotalTotal`** | **`lblBgtTotalDRE`** |
+| PC signature date | `PCSigDate` | `PCSigDate` | **`lblPCSigDate`** |
+| PC signature name | `ProgramCoordSignature` | `ProgramCoordSignature` | **`lblProgramCoordSignature`** |
+| Submit date | `SubmitDate` | `SubmitDate` | **`lblSubmitDate`** |
+| Payment | `GrantPayment` | `GrantPayment` | **`lblGrantPayment`** |
+| Comments | `Comments` | `Comments` | **`txtComments`** |
+
+Population under the correct per-type alias is **100%** in every cell — 159/159
+EDUC, 32/32 TRCC, 154/154 EE, 32/32 DRE. **No data is missing.** It was an alias
+mapping problem throughout.
+
+**Impact:** any consumer reading `BgtTotal` directly gets **nothing for EE (154
+rows) and nothing for DRE (32 rows)** — 186 of 377 invoices, **49%**. EE splits its
+totals across OP/DUI/DD (`BgtTotalOP`, `BgtTotalDUI`, `BgtTotalDD`) with
+`BgtTotalTotal` as the grand total; DRE uses the `lbl*DRE` family.
+
+This is the same class of defect as F-26 (EE budget-total aliases missing from
+`grants_full_scrape.py`) and reinforces the canonical-schema work already open in
+`progress-tracker.md`: **normalise per grant type at write time**, so the dashboard
+reads one field name and never carries per-type fallbacks.
+
+`scrape_financial.py` itself is fine — it captures every alias dynamically with no
+hardcoded list, which is why all three variants are present in the CSV. The
+normalisation gap is downstream.
+
+### F-43 · Incremental stop-condition — the user's rule validated
+
+Proposed (user, 2026-08-25): keep re-scraping an invoice until it reaches
+`Accounts Payable Processing`, then stop.
+
+**Sound, and conservative.** From the observed lifecycle
+(`Invoice in Process -> Invoice Submitted -> Program Coordinator In Review ->
+Program Administrator In Review -> Accounts Payable Processing -> Payment
+Processed`), AP Processing sits *after* both signatures, so the financial figures
+and the approval chain are already fixed when it is reached.
+
+**Simpler and cheaper equivalent:** stop once the **type-mapped PC signature date**
+is populated — `PCSigDate` for EDUC/TRCC/EE, `lblPCSigDate` for DRE. It is the
+field the user cares about (stated 2026-08-25), it arrives one step earlier than
+AP Processing, and it comes from the FR fetch itself — so **no `Invoice Status`
+column is needed in the output at all**, removing the F-38 blocker.
+
+Against the 2026-06-26 extract this leaves only **6 invoices** unsigned and still
+in scope (3 EDUC, 3 EE); the other 371 are final.
+
+⚠ **One guard to keep.** `Invoice Modifications Required` can send a signed invoice
+back. `Grants_Invoices.csv` carries fresh status on every run, so a regression is
+detectable for free — re-scrape any invoice whose status moves backwards, even if
+it already has a signature date. Cheap insurance against silently freezing a
+reopened invoice.
+
+---
+
+## Stage 4 — What the index actually consumes
+
+### F-44 · `Application Status Report SHSO.xlsx` feeds the index: NOTHING
+
+`merge_json()` reads six files. That report is not one of them (F-1). Confirmed by
+reference count in both `index.html` (v1) and `test_v2/index.html`:
+
+| Field | refs in index |
+|---|---|
+| `Days In Current Status` | **0** |
+| `Days in Status` | **0** |
+| `Application ID` | **0** |
+| `Status Date` | **0** |
+| `PD Phone` / `PD Email` | **0** |
+| `FO Phone` / `FO Email` | **0** |
+| `AO Phone` / `AO Email` | **0** |
+
+The contact cards rendered at `test_v2/index.html:1341-1343` read
+`grant["Authorizing Official"]`, `grant["Project Director"]`,
+`grant["Financial Officer"]` — from `grants[]`, i.e. **`Grant Summary.csv`**, which
+carries **names only, no phone and no email**.
+
+So everything the Application Status Report adds is currently absent from the
+dashboard: the three phone numbers, the three email addresses, `Application ID`,
+`Status Date`, and the two aging columns.
+
+### F-45 · The "last successful run" indicator the user asked for already exists
+
+`test_v2/index.html:1068` and `setHeaderMeta()` at 1085:
+
+```js
+const stamp = manifest?.generated || data.generated;
+dataGenerated = stamp ? new Date(stamp).toLocaleString() : "unknown";
+// -> header shows "Data as of <timestamp>"
+```
+
+with an existing comment stating it deliberately uses the scrape timestamp rather
+than today's date, "which would make stale data look freshly refreshed".
+
+**The admin signal is therefore already built.** What breaks it is F-7: `publish()`
+writes a fresh manifest even when a stage failed, so the header advances to the
+failed run's time. Gating publish on stage success (user requirement, 2026-08-25)
+is exactly what makes this indicator trustworthy — a failed 10:00 run then leaves
+the header reading 20:00, which is the behaviour the user described wanting.
+
+### F-46 · ⭐ The FR drill-down UI is already built in `test_v2/index.html`
+
+Not a gap — a *finished consumer waiting for data*:
+
+- `1074` counts `invoices.filter(i => typeof i.reimbursement === "object")` and
+  renders a header banner: **"⚠ No FR breakdown data in this file"** when zero.
+- `1501` reads `r.reimbursement` per invoice row, with an expand/collapse caret and
+  an "⛁ expenses" tag.
+- `1531 frDrilldown(fr)` renders canonical chips from
+  `Norm_Budget`, `Norm_AdjBudget`, `Norm_PriorExp`, `Norm_CurrentExp`,
+  `Norm_Balance`, `Norm_Payment`, plus an EE per-category table over
+  `{Bgt|AdjBgt|PE|CPE|Bal}Total{OP|DUI|DD|Equip}`, plus reviewer comments.
+- The invoice row already renders a deep link from `Invoice URL` — **D-5 satisfied
+  in the existing code.**
+
+### F-47 · `scrape_financial.py` ALREADY normalises per grant type
+
+Correcting the scope of F-42: the alias divergence is solved *inside the FR
+extract*. `Norm_*` population is **100% across all four grant types**:
+
+| Type | n | Budget | AdjBudget | PriorExp | CurrentExp | Balance | Payment |
+|---|---|---|---|---|---|---|---|
+| EDUC | 159 | 159 | 159 | 159 | 159 | 159 | 159 |
+| TRCC | 32 | 32 | 32 | 32 | 32 | 32 | 32 |
+| EE | 154 | 154 | 154 | 154 | 154 | 154 | 154 |
+| DRE | 32 | 32 | 32 | 32 | 32 | 32 | 32 |
+
+The EE per-category fields the dashboard expects are also fully populated
+(`BgtTotalOP`, `BgtTotalDUI`, `BgtTotalDD`, `BgtTotalEquip`, `AdjBgtTotalOP`,
+`BalTotalOP` — all 154/154).
+
+**F-42 therefore applies only to the *grants* layer** (`grants_full_scrape.py`'s
+budget-totals block, F-26 / LOG-2), not to the FR layer.
+
+### F-48 · The remaining gap is one join
+
+```
+scrape_financial.py  writes Norm_* per invoice        ✅ exists
+test_v2/index.html   reads invoice.reimbursement.Norm_*  ✅ exists
+merge_json()         nests FR rows onto invoices      ❌ MISSING
+```
+
+The producer and the consumer already agree on the schema. Nothing needs
+designing — `merge_json()` has to key the FR rows by `Invoice Number` and attach
+each as `invoice.reimbursement`. That is the whole integration.
+
+### D-8 · Contacts are PER GRANT, never per organization  ⚠ hard constraint
+
+**User correction, 2026-08-25:** organization-level contact data must not be used.
+An organization runs multiple grants with **different points of contact on each**.
+The Application Status Report is required because it states, per grant, who to
+contact.
+
+Verified across the 177 grant-level rows:
+
+| | |
+|---|---|
+| Organizations running >1 grant whose contacts **differ between grants** | **27** |
+| Department of Motor Vehicles | **16 grants, 9 distinct Project Directors** |
+
+DMV also varies its Financial Officer (Heather Matott vs Russell Johnstone) across
+its own grants. Keying contacts on organization would be wrong for 27 orgs.
+
+**Rule:** join contacts on `Application ID` (= grant number). Never on `Grantee` /
+`Organization`. Never cache a contact at org level.
+
+### F-49 · The Organization page is not a contacts source (independent of D-8)
+
+`/Organization/Index?keyID=…` carries **no role labels** (no Project Director /
+Financial Officer / Authorizing Official), **no `data-igx-alias` fields**, and a
+single email + phone for the org as a whole — for BAADA, `kemeyer802@gmail.com` /
+`(802) 365-7231`, which is one of the three people, not all three. Unusable even
+before D-8 rules it out.
+
+### F-50 · Landing-page contact names agree with the Application Status Report
+
+The `lblOrganizationAOs` / `lblOrganizationPDs` / `lblOrganizationFOs` aliases are
+misleadingly named — the values are **per document**, not per organization.
+Compared across the 107 grants present in both sources (321 comparisons):
+
+| Role | Disagreements |
+|---|---|
+| Authorizing Official | **0 / 107** |
+| Financial Officer | 1 / 107 |
+| Project Director | 2 / 107 |
+
+All three are name-formatting only — `Jon` vs `Jonathan Marcoux`,
+`Chris` vs `Christopher Norton`, `Jessica Perron` vs `Jessica Perron-Hall`.
+
+**No correctness defect in the current dashboard.** The landing page supplies
+correct per-grant *names*; the Application Status Report is the only source of
+**phone and email**, and is authoritative for the full contact block.
+
+### F-51 · ReportBuilder renders a scrapable Kendo grid — Excel is not required
+
+`ReportBuilder/Report?stringGUID=fd3132e6-…` (SHSO Financial Report), after Search:
+
+- `div.k-grid` / `table.k-grid-table` — a real Kendo grid, columns identical to the
+  Excel export (`Document Name`, `Grant Number`, `Project Title`, `Organization`,
+  `EA`, `Monthly October`, `Monthly October Match`, …)
+- Pager: **"1 - 25 of 274 items"**, 11 pages
+- Page-size selector: **`25 · 50 · 75 · 100 · All`**
+
+Selecting **All** renders the full set in one page — no pagination loop, no
+download, no Excel. Strictly better than the CustomSearch grid (F-17), which is
+fixed at 50 rows per page.
+
+All 8 sources are therefore web pages: `DocumentList` via CustomSearch (F-16), the
+other 7 via ReportBuilder. **"No Excel" does not mean "no reports" — it means
+reading the report grids as HTML.** Every field survives.

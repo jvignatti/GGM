@@ -1,5 +1,135 @@
 # Progress Tracker
 
+---
+
+## 2026-08-25 — v3 pipeline: live portal audit + build started
+
+Full findings: `v3/docs/SCRAPER-AUDIT-2026-08-25.md` (F-1..F-51, D-1..D-8).
+Design: `v3/docs/PIPELINE-DESIGN.md` · Build plan: `v3/docs/BUILD-PLAN.md`
+
+### What the audit overturned
+
+| Belief before | Verified reality |
+|---|---|
+| Budgets refresh when the pipeline runs | `grants[]` is timestamped **2026-04-23**; no step regenerates it. Today's run refreshed **zero** budgets. |
+| The landing page shows the amended budget | It **never** updates. RutlandCSD served $51,750 while its real budget had been $76,250 since March. |
+| An amendment is a new document | It is a **rename** — same `documentGUID`, new grant number. Verified on all 7 FY26 amendments. |
+| Budget changes = amendments | **Two** change types. Reallocations move money between categories with `AdjBgtTotal` = $0 and no amendment at all. |
+| The dashboard needs an FR feature built | The **FR drill-down UI already exists** in `test_v2/index.html`, waiting for data. |
+| Excel exports are required | Every report is a scrapable Kendo/HTML grid. Excel is redundant. |
+
+### Decisions
+
+- **D-1** IT approved internal use; obligation is *disclosure* of the data inventory.
+- **D-2** Two-cadence model → superseded by **D-6**.
+- **D-3** Split-and-conquer: navigate together, dispatch subagents, orchestrator audits.
+- **D-4** A reallocation is **not** an amendment. `Comments` is required. Granularity is the product.
+- **D-5** Every dashboard row deep-links back to its GEARS record.
+- **D-6** **One script**, not one entry point. ~1,900 lines accepted deliberately.
+- **D-7** One browser, one login. Stage A stays strictly serial (vendor constraint).
+- **D-8** Contacts join **per grant**, never per organization — DMV has 16 grants and 9 distinct Project Directors.
+
+### Status
+
+- `v3/` created and committed (`531351f`) — docs only, no code moved.
+- `master_scrape_v3.py` **Stage A in progress**. Stages B–G specified, not built.
+- `master_scrape_v2.py` **untouched** and remains the working pipeline / fallback.
+- Root `.gitignore` added — the repo previously had none while 14 MB of grant
+  financial JSON sat untracked in `test_v2/`.
+
+### Reclassified
+
+- **LOG-2** is a **scraper** defect, not a dashboard one. All 48 EE grants return an
+  empty `Apv Total` because `grants_full_scrape.py`'s budget-totals block is
+  hard-coded to EDUC/TRCC aliases. Fixing the dashboard fallback would only hide it.
+- **INV-11 / FIN-2** (`startsWith(gn + '-')`) exist only because the join key mutates.
+  Keyed on `Document GUID` they are unnecessary.
+- **Open question "do amendments have different landing page URLs?"** — answered:
+  same GUID, same URL, new number.
+
+### Still open
+
+- Publish gating (F-7): a partial run republishes stale data under today's date.
+  Agreed in principle 2026-08-25; not yet implemented.
+- ~759-invoice FR catch-up has not been run.
+- Risk Assessment sub-window `5006133` and parent-link `5000007` remain unscraped.
+
+---
+
+## 2026-07-29 — test_v2 web deployment prep (complete)
+
+`test_v2/` is a separate track from the Chrome extension: the standalone dashboard
+is being moved to a **public-facing HTTPS server** with SSO to be added by IT.
+
+### Delivered
+
+| Goal | Status | Notes |
+|---|---|---|
+| G1 — Remove manual upload; auto-load from same folder | ✅ | Manifest indirection, relative URLs only |
+| G2 — Prepare for SSO without implementing it | ✅ | 3 marked integration points + full spec. **No stub auth code written.** |
+| G3 — Technical documentation | ✅ | 5 documents in `test_v2/docs/` |
+| G4 — Security and logic review | ✅ | `test_v2/docs/AUDIT.md` |
+| G5 — Presentation email | ✅ | `test_v2/docs/EMAIL-TO-IT.txt` |
+
+### Data loading — new design
+
+`index.html` fetches `./data-manifest.json`, then the dated file it names. Both URLs
+relative. `master_scrape_v2.py` Step 3 publishes both directly to `DEPLOY_DIR` — the
+manual copy/rename step is gone. Dated filenames defeat browser/CDN caching of stale
+financial figures. Data staged via `os.replace`, manifest written last, so a partial
+8 MB file can never be served. Retention: 5 versions.
+
+**Constraint:** `fetch()` is blocked on `file://`. The dashboard must be served over
+HTTP. This is a browser rule with no workaround.
+
+### Code removed
+
+Nine unreachable upload functions (`handleXLSX`, `processXLSX`, `readSheet`,
+`handleCSV`, `handleFinancial`, `handleSupervisors`, `readFinancial`, `parseCSV`,
+`splitCSVLine`) — leftovers from the pre-JSON multi-file upload workflow. They
+referenced DOM elements that no longer exist and a `SHEETS` constant that was never
+defined. Their removal eliminated the `xlsx@0.18.5` dependency and its two CVEs
+without an upgrade — the patched SheetJS is no longer on npm/cdnjs.
+
+All CDN assets vendored to `test_v2/vendor/`. **Zero external runtime requests.**
+
+### ⚠ Open decisions — both affect displayed numbers, neither changed unilaterally
+
+| ID | Issue | Blast radius |
+|---|---|---|
+| **LOG-2** | `num(grant["Apv Total"] \|\| grant["Apv Program Total"])` falls back to the match-inclusive field, violating CLAUDE.md rule 3 | **48 of 596 grants**, all FY25 EE. Budget and remaining overstated; utilization understated. Largest: GR1910-1 at $874,604. |
+| **LOG-1** | On-screen Grantee Score (6 dimensions, 0–100, `renderGI:2182`) and .docx report score (3 dimensions, 1–10, `rpOrgMetrics:2816`) use unrelated formulas | Every organization. The exported report is the artifact that leaves the building. |
+
+### Fixed
+
+SEC-4 (unescaped `EA` field), LOG-4 (dead `icApproved`), OPS-1 (scraper crashed under
+non-UTF-8 stdout when piped/scheduled — verified reproduced and fixed), LOG-5 (dead
+`SECTIONS`), DOC-1 (architecture.md defined **INV-9 twice**; second renumbered to
+INV-11), DOC-2 (docstring said 7 reports, actually 8), DOC-3 (INV-1 said 4 financial
+rows; **actual max is 5**, measured across 60 multi-row grants).
+
+### Verified against live data (596 grants, 11,202 records)
+
+INV-1, INV-3, INV-4, INV-5, INV-6, INV-9, INV-10, INV-11 all **pass**. ORG-1
+re-measured: **zero key collisions** across 61 organizations — lower severity than
+previously recorded, though 13 orgs produce keys containing special characters.
+
+### ⚠ Go-live gate — SEC-1 (Critical)
+
+The dataset is a static file. **Page-level SSO does not protect it.** Server-side
+authorization on the entire directory is mandatory, with the acceptance test in
+`SSO-INTEGRATION.md` §2. The site must not be publicly reachable until then.
+`CLAUDE.md` and `project-overview.md` updated — they previously stated "no server is
+involved at any stage", which is no longer true for `test_v2/`.
+
+### Note
+
+`scripts/grants_data.json` was regenerated 2026-07-29 (11,389 records) and is newer
+than the published `grants_data_2026-07-01.json` (11,202). Not published — confirm
+the newer run included the Financial Reimbursement pass first.
+
+---
+
 ## Current Phase
 
 **Phase 0 — Foundation & Bug Fixes (complete)**
