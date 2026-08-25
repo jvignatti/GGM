@@ -1432,3 +1432,75 @@ mid-run. A login-time assertion alone would not have caught it.
 Requirement 2 also removes the need for perfect runs: a 20 %-complete run simply
 contributes its 20 % and the next run continues, which suits a job that runs 3–4
 times a day on a flaky network.
+
+---
+
+## D-11 · ⭐ The Application Status Report is the change feed — it drives every run
+
+**User design, 2026-08-25.** Run the Application Status Report **first**. Diff it
+against the previous snapshot. Scrape only the documents that changed. If nothing
+changed, finalise and publish.
+
+### Why it beats the register diff (Stage C as built)
+
+| | Register (Stage B) | **Application Status Report** |
+|---|---|---|
+| Documents covered | 177 — grants only | **1703 — grants + invoices + QTRs** |
+| Fields per row | 11 | 16, including 9 contact fields |
+| Fetch cost | 5 page loads | **1** |
+| Detects contact changes | ❌ | ✅ |
+
+All 1703 rows carry a `Status`, so one report is a complete change feed for the
+whole portal: new documents, status transitions on grants, invoices *and*
+quarterly reports, and personnel changes.
+
+### The insight that makes it necessary, not merely faster
+
+**A Project Director change updates the report without triggering any status
+change.** A status-based detector cannot see it, so the dashboard would keep
+showing a stale point of contact indefinitely.
+
+This was observed live before it was articulated — F-53 recorded two contact
+changes between the 09:51 Excel export and the 13:16 scrape:
+
+| Application | Field | 09:51 | 13:16 | Status |
+|---|---|---|---|---|
+| `EE-2027-Washington-00007` | Authorizing Official | Bret Meyer | Marc Poulin | **unchanged** |
+| `EDUC-2027-WindhamCSD-00013` | Project Director | Christopher Norton | Kaylie Cadorette | **unchanged** |
+
+Both remained `Application In Review` with an unchanged `Status Date`. Only a
+full-row comparison catches these.
+
+### Detection rule
+
+Hash each row over **all columns except `Days In Current Status`**, keyed on
+`Application ID`. Classify as new / changed / unchanged, then fetch only the
+changed documents (grant → budget + IC, invoice → FR form, QTR → status).
+
+> ⚠⚠ **`Days In Current Status` MUST be excluded from the hash.** It increments
+> daily, so including it marks all 1703 documents changed every morning. The
+> optimisation would appear implemented while delivering nothing — every run would
+> still scrape everything. It is also the column the user has confirmed is broken.
+
+### Effect
+
+Replaces ~1133 FR fetches per run with a fetch of only what moved — the user
+reports 3 modified documents today. A quiet run becomes one report fetch plus a
+merge, which is what makes 3–4 runs per weekday practical.
+
+### ⚠ Residual blind spot, accepted knowingly
+
+The report carries status, not money. A budget edit on an invoice already at
+`Payment Processed`, with no status change and no contact change, would be
+invisible to this detector. Judged near-zero risk — terminal invoices are not
+re-costed, and both change types examined today (BAADA's amendment, VTCJC's
+reallocation) moved through status transitions. Recorded so it is a known
+limitation rather than a future surprise. A periodic full sweep (e.g. weekly)
+would close it if it ever matters.
+
+### Consequence for the build
+
+Stage C is re-scoped: the register diff becomes a secondary check for the GUID
+rename signal (F-27), while the Application Status Report diff becomes the
+**primary driver** of every run. Stage A must therefore run this report first, not
+in arbitrary order.
