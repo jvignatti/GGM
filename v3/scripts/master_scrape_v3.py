@@ -21,7 +21,7 @@ Chrome DevTools Protocol:
 
     py master_scrape_v3.py --cdp
 
-If a CDP endpoint is not reachable at http://localhost:9222, the script
+If a CDP endpoint is not reachable at http://127.0.0.1:9222, the script
 stops immediately and reports the failure. It never launches its own
 browser and never attempts a login flow.
 
@@ -43,7 +43,10 @@ from playwright.async_api import Page, async_playwright
 
 # ── CONFIG ───────────────────────────────────────────────────────────────
 BASE_URL = "https://grants.vermont.gov"
-CDP_URL = "http://localhost:9222"
+# 127.0.0.1, NOT "localhost". Chrome binds --remote-debugging-port to IPv4 only,
+# while "localhost" can resolve to IPv6 ::1 on Windows -- which fails with
+# "connect ECONNREFUSED ::1:9222" even though the browser is running fine.
+CDP_URL = "http://127.0.0.1:9222"
 
 OUTPUT_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\GGM\GGM\v3\data")
 
@@ -369,6 +372,7 @@ async def main_async() -> None:
             browser = await playwright.chromium.connect_over_cdp(CDP_URL)
         except Exception as exc:
             print(f"ERROR: could not attach to CDP at {CDP_URL}: {exc}")
+            print("Is the logged-in debug browser running? Start it, log in by hand, then re-run.")
             print("STOPPING per task constraints: no browser will be launched and no login will be attempted.")
             sys.exit(1)
 
