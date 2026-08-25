@@ -29,7 +29,24 @@ Design: `v3/docs/PIPELINE-DESIGN.md` · Build plan: `v3/docs/BUILD-PLAN.md`
 - **D-7** One browser, one login. Stage A stays strictly serial (vendor constraint).
 - **D-8** Contacts join **per grant**, never per organization — DMV has 16 grants and 9 distinct Project Directors.
 
-### Status
+### Status (end of 2026-08-25 session)
+
+**Built, verified, committed:** Stage A (report grids — Excel replaced, all 7
+reports parity-checked), Stage B (register — 177 docs, GUID join spine), Stage C
+(change detection, GUID-keyed), Stage G (normalise / merge / publish-gated).
+
+**A working v3 dashboard exists** at `v3/index.html` with `grants_data_*.json`
+beside it. Served over HTTP it renders FR expense drill-downs for the first time.
+
+**Not built:** Stage D (budget/IC — blocked on confirming the EE/DRE budget-table
+label structure), Stage E (invoices/QTRs), Stage F (FR via CDP).
+
+**Three near-miss data-loss defects found and closed in `scrape_financial.py`:**
+login reported success it never verified (F-55/F-56); a mid-run session loss
+degraded into 97 silent skips (F-59); and the writer *replaced* rather than merged,
+so a partial run would have deleted 178 good rows while reporting success. Now:
+login asserts `/Dashboard`, 5 consecutive skips abort, and output unions with the
+prior extract on `Invoice Number`.
 
 - `v3/` created and committed (`531351f`) — docs only, no code moved.
 - `master_scrape_v3.py` **Stage A in progress**. Stages B–G specified, not built.

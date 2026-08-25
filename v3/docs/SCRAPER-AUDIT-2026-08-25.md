@@ -1293,3 +1293,142 @@ wrote nothing. A copy was taken beforehand regardless:
 browser over CDP and refuses to run otherwise, so it cannot silently operate
 unauthenticated. Stage F must inherit that model rather than porting
 `scrape_financial.py`'s own login.
+
+### D-9 · Legacy data is carried, never enriched
+
+**User, 2026-08-25:** `old_gears_data.json` (FY19–FY24) must be carried into the
+new system so nothing disappears, but there is **no intention of back-filling it**
+with new-system data. Legacy grants show whatever they already have; the current
+work must be shown in full.
+
+Verified in the 2026-08-25 output:
+
+| | Legacy | Current |
+|---|---|---|
+| grants | **482** (all carried, **byte-identical**, 0 altered) | 114 |
+| grants with `contacts` | **0** | **114** |
+| grants with `Document GUID` | **0** | **114** |
+| invoices | **5272** (all carried) | 1133 |
+| invoices with `reimbursement` | **0** | 377 |
+| financial rows | 465 (all carried) | 274 |
+
+Nothing is lost in any section and nothing legacy is modified. Enrichment —
+contacts, register GUIDs, FR nesting — applies only to current-GEARS records.
+
+**Implementation rule:** enrichment joins must be driven from the *register* (the
+177 live documents), never from the merged `grants[]` array. Driving from the
+merged array would attempt to enrich 482 legacy rows that have no counterpart in
+the portal, producing either silent misses or bad matches.
+
+**Incidental:** `old_gears_data.json` contains 1735 `qtrs` rows but only 1660
+distinct `QTR Number` values — 75 duplicate keys in the source export. All 1735
+rows are carried; the duplication is pre-existing vendor data, not a merge defect.
+Recorded so it is not later mistaken for one.
+
+### D-9 (amended) · `old_gears_data.json` is frozen
+
+**User, 2026-08-25:** that run was already executed and **nothing about it will
+change**. It is the only input taken verbatim. The sole processing applied is a
+set of **renaming notes correcting vendor inconsistencies** — nothing else, and
+no back-filling from the new system.
+
+Treat it as an immutable historical artifact: read-only, append-only into the
+merge, never re-derived and never enriched.
+
+### D-10 · No hardcoded field mappings — pull meaning from the system
+
+**User, 2026-08-25:** *"no hard code for this stage, it has to be pulled from the
+system — this script is a workaround for the lack of an API from the vendor."*
+
+This rules out the obvious fix for LOG-2 (F-26). Adding EE and DRE alias variants
+to the 24-entry budget-totals block would only relocate the defect: the next grant
+type, or the next vendor rename, breaks it again silently — exactly how all 48 EE
+grants came to return an empty `Apv Total` in the first place.
+
+### F-57 · The landing page exposes its own semantics — Stage D can be label-driven
+
+Walking up the DOM from `data-igx-alias="lblApvTotal"` on an EDUC landing page:
+
+```
+[0] span.labelNoBorder                 $10,000.00
+[5] div.repeatableBoxSeparator         Total | $10,000.00 | $10,000.00
+[7] section.col-sm-12.pad-15           Budget Category | Federal Requested Amount
+                                       | Estimated Approved Amount
+                                       Personal Services | Salaries and Benefits | $0.00 | $0.00
+                                       Contract Services | $10,000.00 | $10,000.00
+                                       Total Personal Services | ...
+```
+
+The immediate element carries no human label — `aria-label` merely repeats the
+internal alias — but the **enclosing section renders column headers and row
+labels as vendor text**.
+
+So the approved federal total is addressable structurally as
+**(row `Total`, column `Estimated Approved Amount`)** rather than by the internal
+name `lblApvTotal`. The meaning comes from the portal, satisfying D-10.
+
+**Design for Stage D:**
+1. Harvest the budget section as a **label matrix** — row label × column header ×
+   value — plus every `data-igx-alias` / `data-igx-saved` pair, raw and complete.
+   Nothing is discarded, so a vendor change is visible rather than silent.
+2. Derive canonical fields from the matrix, keyed on rendered labels.
+3. If an expected label is absent, **fail loudly** — never fall back to a
+   different figure. The current silent fallback to the match-inclusive
+   `Apv Program Total` is precisely LOG-2.
+
+⚠ **Unverified:** whether EE and DRE landing pages use the same column headers
+(`Federal Requested Amount` / `Estimated Approved Amount`) as EDUC. This must be
+confirmed against an EE page before Stage D is built — EE is the type currently
+broken, and EE budgets are split OP/DUI/DD, so its table may be shaped
+differently. An attempt to fetch one was abandoned when the portal began timing
+out (see below).
+
+### F-58 · Portal instability observed 2026-08-25 ~15:0x
+
+Both an interactive navigation and the running catch-up scrape hit
+`ETIMEDOUT 52.227.143.66:443` **on the same request**, at invoice 214/1133.
+Portal-side, not client contention. The catch-up's retry pass is expected to
+recover it. Recorded because at 3–4 runs/day this will recur, and the run must
+degrade rather than publish a partial dataset — which is what D-7's publish gate
+now guarantees.
+
+### F-59 · ⚠⚠ A mid-run session loss degrades silently into data destruction
+
+Second catch-up attempt, with a confirmed human login, aborted manually at
+312/1133:
+
+| | |
+|---|---|
+| successful | **199** (last one at **#211**) |
+| skipped `no 'Financial Reimbursement' link` | **97** — every invoice from #216 on |
+| network errors | 16 (11 × DNS `ENOTFOUND`, 2 × `ECONNRESET`, 2 × `ETIMEDOUT`, 1 × 120 s timeout) |
+
+The DNS/network instability around #214 killed the session. From #216 onward
+every authenticated GET returned the login page, which carries no FR link, so
+every invoice logged a benign-looking "skipping" line. **No error was raised and
+the run continued happily toward completion.**
+
+**The destructive part:** `scrape_financial.py` writes its results by *replacing*
+the output file, not merging into it. Had the run finished, it would have written
+**199 rows over the existing 377**, deleting 178 rows of good data while
+reporting success. The only reason it did not is that the run was watched and
+killed at 312.
+
+This is the same root cause as F-55/F-56 — *no session-health check* — but with a
+worse outcome, because this time login initially **succeeded** and then lapsed
+mid-run. A login-time assertion alone would not have caught it.
+
+**Three requirements for v3 Stage F, all mandatory:**
+1. **Check session health continuously, not just at login.** A run of consecutive
+   "no FR link" results is not a data property — it is an auth failure. Abort on a
+   short consecutive-skip streak (e.g. 5) and say why.
+2. **Merge, never replace.** Incremental output must be unioned with the prior
+   extract keyed on `Invoice Number`. A run that collects fewer rows than it
+   started with must never be able to shrink the dataset.
+3. **Never publish a shrinking dataset silently.** If the record count drops
+   versus the previous run, that is a gate failure for Stage G, not a new
+   baseline.
+
+Requirement 2 also removes the need for perfect runs: a 20 %-complete run simply
+contributes its 20 % and the next run continues, which suits a job that runs 3–4
+times a day on a flaky network.
