@@ -1161,3 +1161,80 @@ fixed at 50 rows per page.
 All 8 sources are therefore web pages: `DocumentList` via CustomSearch (F-16), the
 other 7 via ReportBuilder. **"No Excel" does not mean "no reports" — it means
 reading the report grids as HTML.** Every field survives.
+
+---
+
+## Stage A — built and verified (2026-08-25 13:16)
+
+`v3/scripts/master_scrape_v3.py`, 437 lines. Attaches to an already-logged-in
+browser over CDP; refuses to launch a browser or log in. All 7 ReportBuilder
+reports scraped **strictly sequentially**, one page at a time.
+
+### F-52 · Excel is provably redundant — all 7 reports reproduce their export
+
+Excel exported 09:51–09:52; HTML scrape 13:16. Two independent extraction methods,
+3.5 hours apart.
+
+| Report | Rows | Columns | Key-set loss |
+|---|---|---|---|
+| AOT MonitoringReporting 2025 | 399 = 399 | ✅ | 0 |
+| AOT RequisitionClaimsInvoices 2025 | 1127 = 1127 | ✅ | 0 |
+| SHSO Financial Report | 274 = 274 | ✅ | 0 |
+| Application Status Report SHSO | 1703 = 1703 | ✅ | 0 |
+| Status Report | 2302 = 2302 | ✅ | 0 |
+| Organization Details Report | 69 = 69 | ✅ | 0 |
+| Supervisors Report | 1540 = 1540 | ✅ | 0 |
+
+**Zero rows lost and zero rows gained on every report.** Column names and order
+identical throughout.
+
+> ⚠ Correction to an intermediate claim made during this session: I reported that
+> 5 reports had *more* rows than the exports. That was wrong — I was comparing
+> against counts taken from the **2026-08-14** files early in the session, before
+> the operator's 09:51 pipeline run refreshed them. The counts match exactly.
+
+### F-53 · Cell-level differences — three kinds, all benign or favourable
+
+**1. Number formatting (expected).** HTML renders display strings, Excel stores
+numbers: `1,398.84` vs `1398.84`, `0.00` vs `0`. Same value.
+→ Stage G must strip thousands separators when normalising.
+
+**2. The scrape is STRICTLY BETTER on ZIP codes.** Excel coerces Vermont ZIPs to
+integers and **drops the leading zero**:
+
+| Organization | Scrape | Excel |
+|---|---|---|
+| Barre City - Police Department | `05641` | `5641` |
+| Town of Woodstock | `05091` | `5091` |
+| Town of Winhall | `05340` | `5340` |
+
+All 69 organizations are affected. Moving off Excel fixes a silent data corruption
+that has been present in every export ever taken.
+
+**3. Two genuine data changes in 3.5 hours** — the freshness argument, demonstrated:
+
+| Application ID | Field | 09:51 export | 13:16 scrape |
+|---|---|---|---|
+| `EE-2027-Washington-00007` | Authorizing Official | Bret Meyer | **Marc Poulin** |
+| `EDUC-2027-WindhamCSD-00013` | Project Director | Christopher Norton | **Kaylie Cadorette** |
+
+Both are FY2027 applications in review — exactly where contacts churn during the
+signing cycle. A once-daily Excel export would have carried the stale names all day.
+
+### F-54 · Implementation notes worth keeping
+
+- **Page size is set via the grid's own API, not a dropdown click.** Kendo's
+  `.k-pager-sizes` popup is virtualised (DOM nodes recycle on scroll), so a
+  simulated click intermittently hits a stale node. `set_page_size()` calls
+  `dataSource.pageSize()` through `page.evaluate` — the same code path the
+  dropdown's own change handler invokes. Read-only, client-side paging state only.
+  ⚠ It depends on `window.jQuery` and Kendo internals, so a vendor upgrade breaks
+  it. The page-size-100 + next-page fallback is implemented but was never exercised
+  live, because `All` succeeded on every report including the 2302-row Status Report.
+- **The paging wait checks row COUNT as well as first-row TEXT.** A page-size change
+  leaves row 0 identical and only grows the count; a next-page click changes the
+  text but may keep the count. Checking text alone — as originally specified —
+  would have hung on every page-size change.
+- **The retry-at-end path was exercised for real.** Supervisors Report failed its
+  first pass (Search timed out waiting for the grid) and was recovered by the
+  end-of-stage retry. Working as designed, on the largest report.
