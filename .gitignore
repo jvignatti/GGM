@@ -1,0 +1,21 @@
+# ── Grant data — NEVER commit ────────────────────────────────────────────────
+# Sensitive Vermont SHSO financial data. These files are 6-8 MB each and contain
+# subrecipient financials, contact details, FEIN/DUNS and vendor identifiers.
+grants_data*.json
+old_gears_data*.json
+grants_enriched*.json
+data-manifest.json
+*.xlsx
+*.csv
+
+# Scraped/probe artefacts
+_probe/
+_probe_html/
+dumps/
+_temp/
+__pycache__/
+*.pyc
+
+# Local editor / OS
+.DS_Store
+Thumbs.db
