@@ -1238,3 +1238,58 @@ signing cycle. A once-daily Excel export would have carried the stale names all 
 - **The retry-at-end path was exercised for real.** Supervisors Report failed its
   first pass (Search timed out waiting for the grid) and was recovered by the
   end-of-stage retry. Working as designed, on the largest report.
+
+---
+
+## Stage F catch-up — ABORTED. The script account cannot authenticate.
+
+### F-55 · ⚠ `scrape_financial.py`'s login is failing — 100% of fetches returned the Login page
+
+Launched `scrape_financial.py all` (1133 invoices). Killed at **90/1133 with 90
+skips and zero successes** — every invoice logged
+`no 'Financial Reimbursement' link — skipping`, across DRE *and* EDUC.
+
+**Not a DRE problem, not a selector problem, not the F-6 URL redirect.** Diagnosed:
+
+| Test | Result |
+|---|---|
+| Same invoice opened in the operator's browser session | FR link present: `text='Financial Reimbursement'` |
+| Script's own login via `/Account/Login`, then GET | **HTTP 200, 17,679 bytes, `<title>Login</title>`, zero DocumentForm links** |
+| Retried against the correct `/IGXLogin/Index` with a 15 s settle | Still lands on `Login`, `AUTH=False` |
+| Forced navigation to `/Dashboard` after login | Bounced back to `IGXLogin/Index?ReturnTo=%2FDashboard` |
+
+The keyring credentials for the service account are **not authenticating**. The
+page is reached fine; the session is never established, so every authenticated GET
+returns the login page, which contains no FR link — hence the uniform skip.
+
+**Testing stopped after 3 attempts** to avoid locking a production account. The
+cause needs the operator: expired/changed password, a locked account, or the
+service account now also requiring the extra verification step the operator's own
+account has.
+
+### F-56 · The script reports success it never verified
+
+`scrape_financial.py` prints `✓ Logged in` immediately after clicking `#btnLogin`,
+with no check that the session exists. `master_scrape_v2.py` does the same. A
+credential failure therefore presents as *"the portal stopped exposing FR links"*
+rather than *"login failed"* — the run continues for its full length, skipping
+everything, and would have finished by **overwriting a good 377-row dataset with
+an empty one**.
+
+**Fix for v3:** assert `"/Dashboard" in page.url` after login and abort loudly
+otherwise. (This was proposed as part of F-6 and withdrawn when F-6 was ruled not
+a bug. The URL half of F-6 was indeed not a bug — **the missing assertion was.**)
+
+### No data lost
+
+`Financial_Reimbursement_Detail.csv` is untouched: still **377 rows, ScrapedAt
+2026-06-26**. The script writes only after the full gather, so killing it mid-run
+wrote nothing. A copy was taken beforehand regardless:
+`scripts/_fr_baseline/Financial_Reimbursement_Detail_2026-06-26.csv`.
+
+### Implication for v3 — this failure mode is already designed out
+
+`master_scrape_v3.py` never logs in. It attaches to an already-authenticated
+browser over CDP and refuses to run otherwise, so it cannot silently operate
+unauthenticated. Stage F must inherit that model rather than porting
+`scrape_financial.py`'s own login.
