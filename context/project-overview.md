@@ -1,5 +1,23 @@
 # Project Overview — GGM SHSO Grant Management Dashboard
 
+> ## ⚠ Deployment model changed — 2026-07-29
+>
+> This document describes the **Chrome extension** design, which remains the plan
+> for the in-browser scraping tool. It is no longer the whole picture.
+>
+> The **`test_v2/` dashboard is being deployed to a public-facing HTTPS web server**
+> with SSO authentication to be added by IT. Statements below such as "no data leaves
+> the device" and "no server is involved at any stage" describe the extension, **not**
+> the web deployment.
+>
+> For the web deployment the governing constraint is different and stricter: the
+> dataset is a static file that is downloadable by anyone unless the **server**
+> enforces authorization on the whole directory. A login check inside `index.html`
+> does not protect it.
+>
+> See `test_v2/docs/SSO-INTEGRATION.md` §2 and `test_v2/docs/AUDIT.md` SEC-1.
+> The site must not be publicly reachable before that control is in place.
+
 ## One-Paragraph Overview
 
 GGM is a local-only Chrome extension that gives the Vermont Highway Safety Office a

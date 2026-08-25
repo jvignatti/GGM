@@ -118,9 +118,13 @@ These rules must never be violated. They encode bugs found through live testing.
 
 **INV-1: Financial data is always summed across all matching rows.**
 `financial.find()` returns one row. For EE grants, there are typically 4 rows
-(OP, DUI, DD, Equipment — each with its own EA code). The dashboard must collect
-ALL rows where `Document Name === grantNumber` and sum monthly amounts across all
-of them. Using only the first row underreports expenditures by up to $238k per grant.
+(OP, DUI, DD, Equipment — each with its own EA code), and some grants have 5.
+Measured 2026-07-29 against the live dataset: 60 grants carry multiple financial
+rows; the maximum observed is 5 (EE-2026-Manchester-00012-GR2014 and
+EE-2026-WindhamCSD-00004-GR2030). Never assume a fixed row count — the dashboard
+must collect ALL rows where `Document Name === grantNumber` and sum monthly amounts
+across all of them. Using only the first row underreports expenditures by up to
+$238k per grant.
 
 **INV-2: Scraped data and user data live in separate stores that never cross.**
 The background scraper writes only to IndexedDB. SHSO scores and UI preferences live
@@ -176,7 +180,7 @@ the Match Approved / Match Actual / Match Remaining row when `apvMatch === 0`. T
 is not a bug — do not attempt to infer a match amount from other fields for these grants.
 Confirmed vendor behavior: $0 match grants exist across EDUC type at minimum.
 
-**INV-9: Financial row lookup uses startsWith fallback for amended grants.**
+**INV-11: Financial row lookup uses startsWith fallback for amended grants.**
 When a grant is formally amended, the SHSO Financial Report switches its Document
 Name to `<GrantNumber>-1` (e.g. `EDUC-2026-BAADA-00031-GR1997-1`) while the Grant
 Summary, invoices, and QTRs stay on the base number (`EDUC-2026-BAADA-00031-GR1997`).

@@ -34,7 +34,15 @@ that sends any data anywhere.
 - The Chrome extension has NOT been started yet.
 - A full pipeline re-run is required before building the extension (see progress-tracker.md).
 
-**Data is sensitive Vermont financial data — no server, no cloud, no telemetry.**
+**Data is sensitive Vermont financial data — no cloud, no telemetry.**
+
+**⚠ Updated 2026-07-29 — `test_v2/` is server-deployed.** The "no server" rule above
+applies to the Chrome extension. The `test_v2/` dashboard is being published to a
+public-facing HTTPS server with SSO to be added by IT. Its data file is a static
+asset and is downloadable by anyone unless the **server** enforces authorization on
+the entire directory — page-level SSO does not protect it. Read
+`test_v2/docs/SSO-INTEGRATION.md` and `test_v2/docs/AUDIT.md` before touching
+anything under `test_v2/`.
 
 ---
 
