@@ -10,6 +10,14 @@ scraping of the portal's own report grids. This file implements:
   Stage C: offline change detection — diffs a new register against a
            prior one, keyed on Document GUID, into
            v3/data/register_changes.json.
+  Stage G: offline normalise -> merge -> publish. Reads the Stage A/B
+           CSVs plus the production pipeline's CSVs (read-only) and
+           old_gears_data.json, nests Financial Reimbursement detail
+           onto invoices, attaches per-grant contacts and register
+           enrichment onto grants, merges in legacy GEARS records, and
+           publishes a dated grants_data_<date>.json + gated
+           data-manifest.json for the dashboard. 100% offline — no
+           browser, no CDP, no network, no login.
 
 Stage A is READ-ONLY against the portal. The only two interactions it
 performs are:
@@ -32,15 +40,20 @@ If a CDP endpoint is not reachable at http://127.0.0.1:9222, the script
 stops immediately and reports the failure. It never launches its own
 browser and never attempts a login flow.
 
-Stages D through H (invoices, QTR reports, Financial Reimbursement
-forms, merge, publish) are OUT OF SCOPE for this file. See the
-"STAGE D..H — not implemented yet" block near the bottom.
+Stages D, E, F (invoices scrape, QTR reports scrape, Financial
+Reimbursement form scrape) are OUT OF SCOPE for this file. See the
+"STAGE D, E, F — not implemented yet" block near the bottom. Stage G
+(merge) and publish are IMPLEMENTED below — Stage G reads the CSVs
+those future stages would produce from wherever they already exist on
+disk today (v3/data, or the production pipeline's read-only CSVs) so
+the merge/publish/gating logic can be built and tested now.
 """
 
 import argparse
 import asyncio
 import csv
 import json
+import os
 import re
 import shutil
 import sys
@@ -753,6 +766,502 @@ def write_register_changes(result: dict) -> Path:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
+# ═══════════════════════════════════════════════════════════════════════════
+# A portal scrape may be running concurrently in the production folder while
+# this stage runs. Stage G touches NOTHING under
+# C:\Users\JC\Desktop\SOV\SHSO\scripts\ -- it only reads from it.
+
+PROD_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\scripts")
+TEST_V2_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\GGM\GGM\test_v2")
+V3_ROOT = OUTPUT_DIR.parent  # v3/  (OUTPUT_DIR is v3/data)
+
+# Financial_Reimbursement_Detail.csv is being actively rewritten by the
+# concurrent production scrape. Read it defensively; fall back to a known-good
+# dated baseline snapshot if it's missing, unreadable, or looks mid-rewrite
+# (suspiciously short compared to the baseline's 377 rows).
+FR_DETAIL_PRIMARY = PROD_DIR / "Financial_Reimbursement_Detail.csv"
+FR_DETAIL_BASELINE = PROD_DIR / "_fr_baseline" / "Financial_Reimbursement_Detail_2026-06-26.csv"
+FR_DETAIL_MIN_ROWS = 200  # baseline has 377; anything much shorter looks truncated mid-write
+
+FIN_MONTHS = ["October", "November", "December", "January", "February", "March",
+              "April", "May", "June", "July", "August", "September"]
+# The SHSO Financial Report's numeric, display-formatted columns (Stage A scrapes
+# these off the rendered Kendo grid, so they arrive as strings like "1,398.84" or
+# "$51,750.00"). Every other column (Document Name, Grant Number, Project Title,
+# Organization, EA) is an identifier/label and is left untouched.
+FIN_NUMERIC_COLUMNS = (
+    [f"Monthly {m}" for m in FIN_MONTHS]
+    + [f"Monthly {m} Match" for m in FIN_MONTHS]
+    + ["Monthly Extra", "Monthly Extra Match", "Total Monthly", "Total Monthly Match"]
+)
+
+# Fields pulled from the grant register onto each grants[] row. `Status` and
+# `Project Title` also exist as (dead/stale) Grant Summary columns -- the
+# register's values win, since Grant Summary's own Status/Your Role/Due Date
+# are empty in 114/114 rows.
+REGISTER_ENRICH_FIELDS = [
+    "Document GUID", "Landing Page", "Status", "Status Date", "Project Title", "Org GUID",
+]
+
+DATED_FILE_RE = re.compile(r"^grants_data_(\d{4}-\d{2}-\d{2})\.json$")
+
+
+def normalise_number(value):
+    """Strip '$' and thousands-separator commas from a display-formatted number
+    string and return a float. Blank/placeholder values become 0.0. A value
+    that doesn't look like a plain number (after stripping $/commas) is
+    returned UNCHANGED -- this function is only ever applied to columns that
+    are known in advance to be numeric (see FIN_NUMERIC_COLUMNS); it must
+    never be applied blindly to identifier columns (ZIP, FEIN, DUNS, vendor
+    IDs, grant numbers, ...), which would silently destroy leading zeros.
+    """
+    if value is None:
+        return value
+    s = str(value).strip()
+    if s == "":
+        return 0.0
+    negative = s.startswith("(") and s.endswith(")")
+    cleaned = s.strip("()").replace("$", "").replace(",", "").strip()
+    if cleaned in ("", "-", "\u2014"):
+        return 0.0
+    try:
+        n = float(cleaned)
+    except ValueError:
+        return value  # not numeric -- leave untouched rather than guess
+    return -n if negative else n
+
+
+def normalise_financial_row(row: dict) -> dict:
+    """Apply normalise_number to the known-numeric columns of one SHSO
+    Financial Report row; every other column (identifiers/labels) is left
+    exactly as scraped."""
+    out = dict(row)
+    for col in FIN_NUMERIC_COLUMNS:
+        if col in out:
+            out[col] = normalise_number(out[col])
+    return out
+
+
+def read_csv_rows(path) -> list[dict]:
+    """Read a CSV into a list of dicts. utf-8-sig transparently strips a BOM
+    when present (several production CSVs, e.g. Grant Summary.csv, are
+    BOM-prefixed) and behaves like plain utf-8 otherwise. Missing files
+    return an empty list (reported by the caller) rather than raising, so one
+    absent optional input can't take down the whole merge."""
+    path = Path(path)
+    if not path.exists():
+        print(f"[Stage G] WARNING: {path} not found -- treating as 0 rows")
+        return []
+    with path.open("r", newline="", encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def load_fr_detail() -> tuple[list[dict], str, bool]:
+    """Load Financial_Reimbursement_Detail.csv defensively: the production
+    scrape may be rewriting it concurrently. Returns (rows, source_path,
+    used_fallback). Never raises -- any read failure or suspiciously-short
+    read falls back to the known-good dated baseline snapshot, and that
+    fallback is loudly reported (never silent)."""
+    try:
+        if FR_DETAIL_PRIMARY.exists():
+            with FR_DETAIL_PRIMARY.open("r", newline="", encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            if len(rows) >= FR_DETAIL_MIN_ROWS:
+                return rows, str(FR_DETAIL_PRIMARY), False
+            print(f"[Stage G] WARNING: {FR_DETAIL_PRIMARY} has only {len(rows)} row(s) "
+                  f"(expected >= {FR_DETAIL_MIN_ROWS}) -- looks mid-rewrite by the concurrent "
+                  f"scrape; falling back to the dated baseline")
+        else:
+            print(f"[Stage G] WARNING: {FR_DETAIL_PRIMARY} not found -- falling back to the dated baseline")
+    except Exception as exc:
+        print(f"[Stage G] WARNING: failed to read {FR_DETAIL_PRIMARY} ({exc}) -- falling back to the dated baseline")
+
+    with FR_DETAIL_BASELINE.open("r", newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    print(f"[Stage G] using FR baseline fallback -> {FR_DETAIL_BASELINE} ({len(rows)} row(s))")
+    return rows, str(FR_DETAIL_BASELINE), True
+
+
+def attach_reimbursements(invoices: list[dict], fr_rows: list[dict]) -> dict:
+    """Nest each Financial Reimbursement form row onto its matching invoice
+    object under invoices[i]['reimbursement']. Join key: 'Invoice Number',
+    exact match after .strip() on both sides (the GEARS trim invariant).
+
+    Field names are preserved EXACTLY as they appear in the FR CSV --
+    Norm_Budget, Norm_AdjBudget, Norm_PriorExp, Norm_CurrentExp, Norm_Balance,
+    Norm_Payment, Norm_Comments, the EE per-category
+    {Bgt|AdjBgt|PE|CPE|Bal}Total{OP|DUI|DD|Equip} columns, etc. -- nothing is
+    renamed or reformatted, matching what test_v2/index.html's frDrilldown()
+    already reads. Only populated (non-blank) fields are kept per FR row, to
+    keep the sparse ~280-column union small per invoice; the dashboard's own
+    num()/str() helpers already tolerate the raw "$1,234.56"-style strings.
+
+    Invoices with no matching FR row simply have no 'reimbursement' key.
+    """
+    fr_by_invoice: dict[str, dict] = {}
+    for row in fr_rows:
+        key = str(row.get("Invoice Number", "")).strip()
+        if not key:
+            continue
+        fr_by_invoice[key] = {k: v for k, v in row.items() if str(v).strip() != ""}
+
+    attached = 0
+    for inv in invoices:
+        key = str(inv.get("Invoice Number", "")).strip()
+        if key in fr_by_invoice:
+            inv["reimbursement"] = fr_by_invoice[key]
+            attached += 1
+
+    return {
+        "fr_rows": len(fr_rows),
+        "unique_invoice_numbers_in_fr": len(fr_by_invoice),
+        "invoices_matched": attached,
+        "fr_rows_unmatched": len(fr_by_invoice) - attached,
+    }
+
+
+def find_register_row(grant_number: str, register_by_gn: dict):
+    """Look up `grant_number` in the register, first directly, then (if that
+    fails) by finding a register Grant Number that starts with
+    `grant_number + '-'` -- this recovers the ~7 grants whose number changed
+    on amendment (e.g. Grant Summary's "...-GR1997" vs the register's
+    "...-GR1997-1"). Returns (register_grant_number, register_row,
+    recovered: bool) or (None, None, False) if nothing matches either way.
+    """
+    if grant_number in register_by_gn:
+        return grant_number, register_by_gn[grant_number], False
+    prefix = grant_number + "-"
+    for reg_gn, row in register_by_gn.items():
+        if reg_gn.startswith(prefix):
+            return reg_gn, row, True
+    return None, None, False
+
+
+def attach_contacts(grants: list[dict], app_status_rows: list[dict], register_rows: list[dict]) -> dict:
+    """Attach a per-grant 'contacts' object (projectDirector / financialOfficer
+    / authorizingOfficial, each {name, phone, email}) onto every grants[] row.
+
+    Source: Application Status Report SHSO.csv, filtered to grant-level rows
+    only -- Application ID must NOT contain '-INV-' and must NOT contain
+    'QTR' (case-insensitive); that leaves exactly the 177 grant-level rows
+    (the other 1526 are invoice/QTR rows with guaranteed-blank contacts).
+    'Days In Current Status' is never read from this report at all, so it
+    cannot appear anywhere in the output.
+
+    Joined on Application ID == Grant Number (both .strip()ed) -- NEVER on
+    organization (27 orgs run multiple grants with different contacts).
+    Grant Summary.csv predates the 7 amendment renames, so a direct join
+    misses those 7; find_register_row() recovers them via the register.
+    """
+    def is_grant_level(app_id: str) -> bool:
+        upper = (app_id or "").upper()
+        return "-INV-" not in upper and "QTR" not in upper
+
+    contacts_by_app_id: dict[str, dict] = {}
+    for row in app_status_rows:
+        app_id = str(row.get("Application ID", "")).strip()
+        if not app_id or not is_grant_level(app_id):
+            continue
+        contacts_by_app_id[app_id] = {
+            "projectDirector": {
+                "name": str(row.get("Project Director", "")).strip(),
+                "phone": str(row.get("PD Phone", "")).strip(),
+                "email": str(row.get("PD Email", "")).strip(),
+            },
+            "financialOfficer": {
+                "name": str(row.get("Financial Officer", "")).strip(),
+                "phone": str(row.get("FO Phone", "")).strip(),
+                "email": str(row.get("FO Email", "")).strip(),
+            },
+            "authorizingOfficial": {
+                "name": str(row.get("Authorizing Official", "")).strip(),
+                "phone": str(row.get("AO Phone", "")).strip(),
+                "email": str(row.get("AO Email", "")).strip(),
+            },
+        }
+
+    register_by_gn = {
+        str(r.get("Grant Number", "")).strip(): r
+        for r in register_rows if str(r.get("Grant Number", "")).strip()
+    }
+
+    direct = recovered = failed = 0
+    for g in grants:
+        gn = str(g.get("Grant Number", "")).strip()
+        if gn in contacts_by_app_id:
+            g["contacts"] = contacts_by_app_id[gn]
+            direct += 1
+            continue
+        reg_gn, _reg_row, was_recovered = find_register_row(gn, register_by_gn)
+        if reg_gn is not None and reg_gn in contacts_by_app_id:
+            g["contacts"] = contacts_by_app_id[reg_gn]
+            recovered += 1
+        else:
+            failed += 1
+
+    return {
+        "grant_level_contact_rows": len(contacts_by_app_id),
+        "grants_total": len(grants),
+        "matched_direct": direct,
+        "matched_via_register": recovered,
+        "failed": failed,
+    }
+
+
+def enrich_grants_from_register(grants: list[dict], register_rows: list[dict]) -> dict:
+    """Attach Document GUID / Landing Page / Status / Status Date /
+    Project Title / Org GUID from the register onto each grants[] row, using
+    the same direct-then-recovered-via-register join as attach_contacts()."""
+    register_by_gn = {
+        str(r.get("Grant Number", "")).strip(): r
+        for r in register_rows if str(r.get("Grant Number", "")).strip()
+    }
+
+    direct = recovered = failed = 0
+    for g in grants:
+        gn = str(g.get("Grant Number", "")).strip()
+        reg_gn, reg_row, was_recovered = find_register_row(gn, register_by_gn)
+        if reg_row is None:
+            failed += 1
+            continue
+        for field in REGISTER_ENRICH_FIELDS:
+            g[field] = reg_row.get(field, "")
+        if was_recovered:
+            recovered += 1
+        else:
+            direct += 1
+
+    return {"grants_total": len(grants), "matched_direct": direct,
+            "matched_via_register": recovered, "failed": failed}
+
+
+def merge_legacy(merged: dict) -> dict:
+    """Append old-GEARS legacy records whose key is absent from the new data.
+    New data always wins on conflict (a matching key is left untouched, only
+    counted). Mirrors the production reference (merge_json_v2.py) exactly:
+    same five sections, same join keys."""
+    old_json_path = PROD_DIR / "old_gears_data.json"
+    if not old_json_path.exists():
+        print(f"[Stage G] WARNING: {old_json_path} not found -- skipping legacy merge")
+        return {"found": False}
+
+    with old_json_path.open("r", encoding="utf-8") as f:
+        old = json.load(f)
+
+    conflicts = 0
+
+    def merge_section(new_records: list, old_records: list, key: str) -> int:
+        nonlocal conflicts
+        new_keys = {str(r.get(key, "")).strip() for r in new_records}
+        appended = 0
+        for r in old_records:
+            k = str(r.get(key, "")).strip()
+            if not k:
+                continue
+            if k in new_keys:
+                conflicts += 1
+            else:
+                new_records.append(r)
+                appended += 1
+        return appended
+
+    appended_counts = {
+        "grants": merge_section(merged["grants"], old.get("grants", []), "Grant Number"),
+        "invoices": merge_section(merged["invoices"], old.get("invoices", []), "Invoice Number"),
+        "qtrs": merge_section(merged["qtrs"], old.get("qtrs", []), "QTR Number"),
+        "financial": merge_section(merged["financial"], old.get("financial", []), "Grant Number"),
+        "indirect": merge_section(merged["indirect"], old.get("indirect", []), "Grant Number"),
+        "supervisors": merge_section(merged["supervisors"], old.get("supervisors", []), "Grant Number"),
+    }
+
+    return {"found": True, "appended": appended_counts, "conflicts": conflicts}
+
+
+def seed_dashboard() -> dict:
+    """Copy test_v2/index.html -> v3/index.html and test_v2/vendor -> v3/vendor,
+    ONLY if the v3 destination doesn't already exist. Never overwrites, never
+    touches anything under test_v2/."""
+    v3_index = V3_ROOT / "index.html"
+    v3_vendor = V3_ROOT / "vendor"
+    result = {"index_copied": False, "vendor_copied": False}
+
+    if v3_index.exists():
+        print(f"[Stage G] {v3_index} already exists -- not overwritten")
+    else:
+        shutil.copy2(TEST_V2_DIR / "index.html", v3_index)
+        result["index_copied"] = True
+        print(f"[Stage G] copied test_v2/index.html -> {v3_index}")
+
+    if v3_vendor.exists():
+        print(f"[Stage G] {v3_vendor} already exists -- not overwritten")
+    else:
+        shutil.copytree(TEST_V2_DIR / "vendor", v3_vendor)
+        result["vendor_copied"] = True
+        print(f"[Stage G] copied test_v2/vendor/ -> {v3_vendor}")
+
+    return result
+
+
+def publish(merged: dict, stage_results: dict) -> dict:
+    """Write the dated data file unconditionally (staged to a temp name, then
+    os.replace()'d in -- atomic, so a partial multi-MB write can never be
+    served). Update data-manifest.json ONLY if every stage recorded in
+    `stage_results` succeeded (all(stage_results.values()) -- vacuously True
+    if stage_results is empty, i.e. Stage G ran standalone with no upstream
+    stage this pass). On any failure, the manifest is left completely
+    untouched and a loud warning names the failed stage(s): the dashboard
+    header shows manifest['generated'] as "Data as of ...", so an
+    un-updated manifest IS how the operator sees a failed run.
+
+    Also prunes dated data files down to the newest 5 (strict filename regex
+    so nothing else can match and get deleted).
+    """
+    V3_ROOT.mkdir(parents=True, exist_ok=True)
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    final_name = f"grants_data_{today}.json"
+    final_path = V3_ROOT / final_name
+    tmp_path = V3_ROOT / f".{final_name}.tmp"
+
+    with tmp_path.open("w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, default=str)
+    os.replace(tmp_path, final_path)
+    print(f"[Publish] wrote dated data file -> {final_path}")
+
+    dated: list[tuple[str, Path]] = []
+    for p in V3_ROOT.glob("grants_data_*.json"):
+        m = DATED_FILE_RE.match(p.name)
+        if m:
+            dated.append((m.group(1), p))
+    dated.sort(key=lambda t: t[0], reverse=True)
+    kept, pruned = dated[:5], dated[5:]
+    for _, p in pruned:
+        p.unlink()
+        print(f"[Publish] pruned old dated file (keeping newest 5) -> {p}")
+
+    manifest_path = V3_ROOT / "data-manifest.json"
+    prior_manifest = None
+    if manifest_path.exists():
+        try:
+            prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            prior_manifest = None
+
+    all_ok = all(stage_results.values())  # vacuously True for an empty dict
+    failed_stages = [k for k, v in stage_results.items() if not v]
+
+    if all_ok:
+        manifest = {
+            "current": final_name,
+            "generated": merged["generated"],
+            "records": sum(len(v) for v in merged.values() if isinstance(v, list)),
+        }
+        manifest_tmp = V3_ROOT / ".data-manifest.json.tmp"
+        with manifest_tmp.open("w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+        os.replace(manifest_tmp, manifest_path)
+        print(f"[Publish] ALL STAGES OK -- manifest updated -> {manifest_path} (current={final_name})")
+    else:
+        print("!" * 70)
+        print(f"[Publish] WARNING: stage(s) FAILED this run: {failed_stages}")
+        print("[Publish] data-manifest.json left UNTOUCHED -- the dashboard will keep serving "
+              "the previous dataset (manifest['generated'] will still show the last GOOD run).")
+        if prior_manifest:
+            print(f"[Publish] manifest still points at: {prior_manifest.get('current')} "
+                  f"(generated {prior_manifest.get('generated')})")
+        print("!" * 70)
+
+    return {
+        "data_file": str(final_path),
+        "manifest_updated": all_ok,
+        "failed_stages": failed_stages,
+        "kept_dated_files": [p.name for _, p in kept],
+        "pruned_dated_files": [p.name for _, p in pruned],
+        "manifest_generated_before": prior_manifest.get("generated") if prior_manifest else None,
+        "manifest_generated_after": merged["generated"] if all_ok else (
+            prior_manifest.get("generated") if prior_manifest else None
+        ),
+    }
+
+
+def run_stage_g(stage_results: dict) -> dict:
+    """Normalise -> merge -> publish, offline. `stage_results` records which
+    OTHER stages ran this pass and whether each succeeded (e.g. {"a": True,
+    "b": False}); pass {} for a standalone `--stages g` run, in which case
+    the publish gate passes vacuously (nothing upstream failed because
+    nothing upstream ran). See publish() for the actual gating logic.
+
+    Returns a report dict; raises on any I/O/parse failure it cannot itself
+    recover from (missing required files etc.) -- the caller decides what
+    that means for the pipeline as a whole.
+    """
+    print("\n" + "=" * 70)
+    print("STAGE G -- normalise -> merge -> publish (offline)")
+    print("=" * 70)
+
+    seed_report = seed_dashboard()
+
+    financial_raw = read_csv_rows(OUTPUT_DIR / "SHSO Financial Report.csv")
+    financial = [normalise_financial_row(r) for r in financial_raw]
+    supervisors = read_csv_rows(OUTPUT_DIR / "Supervisors Report.csv")
+    app_status_rows = read_csv_rows(OUTPUT_DIR / "Application Status Report SHSO.csv")
+    register_rows = read_csv_rows(OUTPUT_DIR / "grant_register.csv")
+
+    grants = read_csv_rows(PROD_DIR / "Grant Summary.csv")
+    indirect = read_csv_rows(PROD_DIR / "Indirect Cost.csv")
+    invoices = read_csv_rows(PROD_DIR / "Grants_Invoices.csv")
+    qtrs = read_csv_rows(PROD_DIR / "Grants_QTR.csv")
+
+    fr_rows, fr_source, fr_fallback = load_fr_detail()
+
+    print(f"[Stage G] loaded -- financial:{len(financial)} supervisors:{len(supervisors)} "
+          f"app_status(raw):{len(app_status_rows)} register:{len(register_rows)} "
+          f"grants:{len(grants)} indirect:{len(indirect)} invoices:{len(invoices)} qtrs:{len(qtrs)} "
+          f"fr_detail:{len(fr_rows)} (source={fr_source}, fallback_used={fr_fallback})")
+
+    fr_report = attach_reimbursements(invoices, fr_rows)
+    print(f"[Stage G] FR nesting -> {fr_report}")
+
+    contacts_report = attach_contacts(grants, app_status_rows, register_rows)
+    print(f"[Stage G] contacts join -> {contacts_report}")
+
+    register_report = enrich_grants_from_register(grants, register_rows)
+    print(f"[Stage G] register enrichment -> {register_report}")
+
+    merged = {
+        "grants": grants,
+        "indirect": indirect,
+        "invoices": invoices,
+        "qtrs": qtrs,
+        "financial": financial,
+        "supervisors": supervisors,
+    }
+    legacy_report = merge_legacy(merged)
+    print(f"[Stage G] legacy merge -> {legacy_report}")
+
+    merged["generated"] = datetime.now(timezone.utc).isoformat()
+
+    publish_report = publish(merged, stage_results)
+    print(f"[Stage G] publish -> {publish_report}")
+
+    counts = {k: len(v) for k, v in merged.items() if isinstance(v, list)}
+    print(f"[Stage G] final record counts -> {counts}")
+
+    return {
+        "counts": counts,
+        "seed": seed_report,
+        "fr": fr_report,
+        "fr_source": fr_source,
+        "fr_fallback_used": fr_fallback,
+        "contacts": contacts_report,
+        "register_enrichment": register_report,
+        "legacy": legacy_report,
+        "publish": publish_report,
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # PIPELINE WIRING — Stage A, then B, then C
 # ═══════════════════════════════════════════════════════════════════════════
 async def run_pipeline(page: Page, stages: str, prior_register_override: Optional[str]) -> None:
@@ -768,15 +1277,21 @@ async def run_pipeline(page: Page, stages: str, prior_register_override: Optiona
     register_csv_path = OUTPUT_DIR / "grant_register.csv"
     prior_backup_path = OUTPUT_DIR / "grant_register.prior.csv"
     register_rows: Optional[list[dict]] = None
+    # Records whether each OTHER stage that ran this pass succeeded, for
+    # Stage G's publish gate (see run_stage_g / publish). Left empty if
+    # neither a nor b run this pass -- Stage G's gate then passes vacuously.
+    stage_ok: dict[str, bool] = {}
 
     if "a" in stages:
-        await run_stage_a(page)
+        a_results = await run_stage_a(page)
+        stage_ok["a"] = all(name in a_results for _, name in REPORTS)
 
     if "b" in stages:
         if prior_register_override is None and register_csv_path.exists():
             shutil.copy2(register_csv_path, prior_backup_path)
             print(f"[Register] preserved pre-run register as prior snapshot -> {prior_backup_path}")
         register_rows = await run_stage_b(page)
+        stage_ok["b"] = True
 
     if "c" in stages:
         if register_rows is None:
@@ -802,6 +1317,9 @@ async def run_pipeline(page: Page, stages: str, prior_register_override: Optiona
         print(f"[Change Detection] new={len(result['new_grants'])} renamed={len(result['renamed'])} "
               f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
         print(f"[Change Detection] wrote -> {out_path}")
+
+    if "g" in stages:
+        run_stage_g(stage_ok)
 
 
 async def main_async(stages: str, prior_register_override: Optional[str]) -> None:
@@ -829,17 +1347,21 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(
         description="v3 pipeline: Stage A (ReportBuilder reports), Stage B (grant register), "
-                     "Stage C (change detection)"
+                     "Stage C (change detection), Stage G (normalise/merge/publish, offline)"
     )
     parser.add_argument(
         "--cdp",
         action="store_true",
-        help=f"Attach to an already-logged-in browser over CDP at {CDP_URL}. The ONLY supported mode.",
+        help=f"Attach to an already-logged-in browser over CDP at {CDP_URL}. Required for any "
+             f"stage combination that includes a or b; ignored (not required) for c/g-only runs, "
+             f"which never touch a browser.",
     )
     parser.add_argument(
         "--stages",
         default="abc",
-        help="Which stages to run this pass, any combination of a/b/c, e.g. 'ab' or 'c' (default: abc).",
+        help="Which stages to run this pass, any combination of a/b/c/g, e.g. 'ab', 'c', or 'g' "
+             "(default: abc). A stage combination made up of only c and/or g is fully offline and "
+             "does not require --cdp.",
     )
     parser.add_argument(
         "--prior-register",
@@ -850,27 +1372,79 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    stages = args.stages.strip().lower()
+    if not stages or set(stages) - {"a", "b", "c", "g"}:
+        print(f"ERROR: --stages must be a combination of a/b/c/g only (got {args.stages!r})")
+        sys.exit(1)
+
+    needs_browser = bool(set(stages) & {"a", "b"})
+
+    if not needs_browser:
+        # c/g only -- purely offline stages. No browser, no CDP, ever (this is a
+        # hard requirement for Stage G specifically: a portal scrape may be
+        # running concurrently in the production folder and must not be
+        # disturbed by this script also attaching to a browser).
+        run_offline_stages(stages, args.prior_register)
+        return
+
     if not args.cdp:
         print("This script only supports --cdp mode (attach to an existing, already-logged-in browser).")
         print("Run: py master_scrape_v3.py --cdp")
         sys.exit(1)
 
-    stages = args.stages.strip().lower()
-    if not stages or set(stages) - {"a", "b", "c"}:
-        print(f"ERROR: --stages must be a combination of a/b/c only (got {args.stages!r})")
-        sys.exit(1)
-
     asyncio.run(main_async(stages, args.prior_register))
 
 
+def run_offline_stages(stages: str, prior_register_override: Optional[str]) -> None:
+    """Run any combination of the purely-offline stages (c, g) with NO browser
+    and NO CDP connection at all. Stage C here is the same offline diff the
+    async pipeline's 'c' block runs (reads the existing grant_register.csv,
+    writes register_changes.json) -- duplicated in miniature here rather than
+    reusing run_pipeline() so this path never touches asyncio/Playwright.
+    """
+    stage_ok: dict[str, bool] = {}
+    register_csv_path = OUTPUT_DIR / "grant_register.csv"
+    prior_backup_path = OUTPUT_DIR / "grant_register.prior.csv"
+
+    if "c" in stages:
+        if not register_csv_path.exists():
+            print("[Change Detection] no grant_register.csv found -- skipping Stage C")
+        else:
+            with register_csv_path.open("r", newline="", encoding="utf-8") as f:
+                register_rows = list(csv.DictReader(f))
+            if prior_register_override is not None:
+                prior_path = Path(prior_register_override)
+            elif prior_backup_path.exists():
+                prior_path = prior_backup_path
+            else:
+                prior_path = register_csv_path
+            result = run_stage_c(register_rows, prior_path)
+            out_path = write_register_changes(result)
+            print(f"[Change Detection] prior_register={prior_path}  found={result['prior_register_found']}")
+            print(f"[Change Detection] new={len(result['new_grants'])} renamed={len(result['renamed'])} "
+                  f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
+            print(f"[Change Detection] wrote -> {out_path}")
+
+    if "g" in stages:
+        run_stage_g(stage_ok)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
-# STAGE D..H — not implemented yet
+# STAGE D, E, F — not implemented yet
 # ═══════════════════════════════════════════════════════════════════════════
-# Stage D: Invoices scrape.
-# Stage E: QTR reports scrape.
-# Stage F: Financial Reimbursement (FR) form scrape.
-# Stage G: Merge Stage A..F outputs into grants_data.json.
-# Stage H: Publish merged data to the dashboard / deploy directory.
+# Stage D: Invoices scrape (portal live-scrape of individual invoice forms;
+#          today Grants_Invoices.csv is produced by the separate production
+#          pipeline and read by Stage G as-is).
+# Stage E: QTR reports scrape (same story as D, for Grants_QTR.csv).
+# Stage F: Financial Reimbursement (FR) form scrape (same story as D, for
+#          Financial_Reimbursement_Detail.csv -- Stage G already nests
+#          whatever is on disk today via attach_reimbursements()).
+#
+# Stage G (merge) and its publish step are IMPLEMENTED above
+# (run_stage_g / publish) — they consume the CSVs that D/E/F would produce
+# from wherever those CSVs already live on disk (v3/data, or the production
+# pipeline's read-only output), so merge/enrichment/gating didn't have to
+# wait on D/E/F being built.
 #
 # def scrape_invoices(page) -> list[dict]:
 #     raise NotImplementedError("STAGE D — not implemented yet")
@@ -880,12 +1454,6 @@ def main() -> None:
 #
 # def scrape_fr_forms(page) -> list[dict]:
 #     raise NotImplementedError("STAGE F — not implemented yet")
-#
-# def merge_all_stages(*stage_outputs) -> dict:
-#     raise NotImplementedError("STAGE G — not implemented yet")
-#
-# def publish(merged: dict) -> None:
-#     raise NotImplementedError("STAGE H — not implemented yet")
 
 
 if __name__ == "__main__":
