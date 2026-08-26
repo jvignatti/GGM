@@ -1715,3 +1715,90 @@ lines with no spend yet on normal grants (Montpelier, WindsorCSD, St. Johnsbury,
 Randolph…). Those are genuine zeros on reporting grantees and must stay visible —
 they are exactly the under-utilisation the dashboard exists to surface. Only the
 two organizations above are exempt.
+
+### F-63 · ⚠ Stored FR form URLs are session-dependent — a third instance of F-40
+
+**User, 2026-08-26:** *"the FR link doesn't work — the link is a construction of
+what you have open. If I have April open and click the form for July, it shows
+April."*
+
+**Confirmed.** Session context was set to `EE-INV-Oct-2026-Vergennes -00005`, then
+the *stored* `FR Form URL` for `TRCC-INV-Apr-2026-AOT Employ-00137` was requested
+directly. It returned neither invoice's figures — the expected `$115,000.00` was
+absent. The URL's own `omnGUID`/`pgeGUID`/`opgGUID` do not address the document;
+the session's current document does.
+
+Same defect as `DocumentStatusHistory` and `DocumentAttachments` (F-40). Third
+instance, so treat it as the portal's general rule: **only `/DocumentFramework`
+landing-page URLs carrying `documentGUID` are addressable. Every sub-form URL
+resolves against session state.**
+
+### F-64 · Why the scrape is nonetheless correct — two different access patterns
+
+This does NOT invalidate the concurrency finding (F-…, A/B tested). The two
+patterns differ:
+
+| Pattern | Context | Result |
+|---|---|---|
+| `GET /Index?documentGUID=X` then immediately `GET` the FR link found in that response | set to X moments earlier | **correct** |
+| `GET` a *stored* FR URL later, from another document's context | whatever the session last opened | **wrong** |
+
+The scraper always does the first; a dashboard click does the second.
+
+**Verified on real data:** 12 invoices captured during the concurrent run were
+re-fetched one at a time and compared on `Norm_Budget` and `Norm_CurrentExp` —
+**12/12 identical, 0 mismatched.** The concurrent extract is sound.
+
+### Dashboard fix
+
+`frDrilldown()` linked to `fr["FR Form URL"]`. It now links to the invoice's
+**landing page** (`Invoice URL`), which is GUID-addressable, with Financial
+Reimbursement one click away — the same workaround adopted for attachments under
+D-5. The stored FR URL is retained in the data as provenance but must never be
+rendered as a clickable link.
+
+**Rule for any future link in the dashboard:** only ever deep-link to a
+`documentGUID`-bearing landing page. Never to a sub-form.
+
+---
+
+## Decisions (continued)
+
+**D-4 · A reallocation is not an amendment, and must not be modelled as one.**
+(user, 2026-08-25)
+
+VTCJC requested no additional money. Items and expenses were moved between
+categories, so no amendment was raised — the grant number never changes and no
+`-1` document is created. Under the current status quo this is the correct and
+expected process, not an anomaly.
+
+Consequences for the data model:
+
+- **Amendment detection cannot be the budget-change detector.** The grant-number
+  suffix, the register rename (F-27), and `BgtTotal` steps all miss reallocations
+  entirely. They are indicators of *one* change type out of two (F-35).
+- **`Comments` is a required field, not a nice-to-have.** It is the only record of
+  *why* a budget moved. `"Up 39,003.94 - 39,003.94 Do / Has soft match 2,968.85
+  no backup"` and `"MARCH INVOICE LOOKS GOOD 4/1/26 RPB."` are not reconstructable
+  from any number on the form.
+- **Granularity is the product.** Per-invoice, per-category
+  `Bgt* / AdjBgt* / PE* / CPE* / Bal*` is the level the user works at. Rolling up
+  to grant totals destroys exactly the signal being sought.
+
+**D-5 · Every dashboard row carries a deep link back to GEARS.** (user, 2026-08-25)
+
+The dashboard replaces the click-navigation, it does not replace the portal.
+Drill-down must be one click from the row to the authoritative record.
+`Grants_Invoices.csv` already carries `Invoice URL`; the FR extract already
+carries `FR Form URL`. Both must survive into the published JSON.
+
+### Requirements coverage — all three are already captured
+
+| Requirement (D-4, D-5) | Source | Status |
+|---|---|---|
+| Granular per-category budget/expense | `Bgt*`, `AdjBgt*`, `PE*`, `CPE*`, `Bal*` in `Financial_Reimbursement_Detail.csv` | ✅ captured |
+| Comments / justification | `Comments`, `Norm_Comments` | ✅ captured |
+| Deep link to the invoice | `Invoice URL` (`Grants_Invoices.csv`), `FR Form URL` (FR extract) | ✅ captured |
+
+**No new scraping is required to satisfy D-4 or D-5.** The work is: run
+`scrape_financial.py`, have `merge_json()` read its output, and render it.
