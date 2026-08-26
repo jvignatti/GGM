@@ -10,6 +10,13 @@ scraping of the portal's own report grids. This file implements:
   Stage C: offline change detection — diffs a new register against a
            prior one, keyed on Document GUID, into
            v3/data/register_changes.json.
+  Stage C2: offline change-feed detector — full-row diff of the
+           Application Status Report SHSO.csv against a prior snapshot,
+           keyed on Application ID, into v3/data/change_plan.json. This
+           is what lets the pipeline (run 3-4x/day) skip re-scraping all
+           ~1700 documents on a run where nothing changed. See the big
+           block below Stage C for why this MUST be a full-row diff and
+           not a status-only diff.
   Stage G: offline normalise -> merge -> publish. Reads the Stage A/B
            CSVs plus the production pipeline's CSVs (read-only) and
            old_gears_data.json, nests Financial Reimbursement detail
@@ -47,6 +54,20 @@ Reimbursement form scrape) are OUT OF SCOPE for this file. See the
 those future stages would produce from wherever they already exist on
 disk today (v3/data, or the production pipeline's read-only CSVs) so
 the merge/publish/gating logic can be built and tested now.
+
+VERIFIED FACTS about the ReportBuilder reports (recorded here so nobody
+re-derives them by re-scraping and diffing):
+  - The AOT reports (AOT MonitoringReporting 2025, AOT
+    RequisitionClaimsInvoices 2025) are fully redundant with the
+    Application Status Report: identical 1127 invoice keys, identical
+    399 report keys, zero rows unique to either side, zero status
+    disagreements between them. They can be dropped from the normal run.
+  - ReportBuilder grids carry NO document links at all (zero
+    documentGUID anchors anywhere in any of the 7 reports; the only
+    anchors present are href="#" sort headers on the column titles). An
+    invoice or QTR document's URL must therefore be derived from its
+    PARENT GRANT's landing page (via the grant register, Stage B), never
+    from any ReportBuilder report.
 """
 
 import argparse
@@ -766,6 +787,220 @@ def write_register_changes(result: dict) -> Path:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# STAGE C2 — change-feed detector (offline, pure function)
+# ═══════════════════════════════════════════════════════════════════════════
+# The pipeline runs 3-4x/day on weekdays and must behave like an API.
+# Re-scraping all ~1700 documents' individual forms every run is untenable.
+# The design: run the Application Status Report first (Stage A already
+# does), diff it against the previous run's snapshot, and only scrape what
+# changed. This report is uniquely suited to that because it covers ALL
+# 1703 documents in one fetch -- 177 grants, 1127 invoices, 399 quarterly
+# reports -- each with a Status, plus 9 contact fields on the grant rows.
+#
+# ⚠⚠ THIS MUST BE A FULL-ROW DIFF, NOT A STATUS DIFF. A Project Director
+# change updates this report WITHOUT triggering any Status change.
+# Observed live: between a 09:51 export and a 13:16 scrape,
+# EE-2027-Washington-00007's Authorizing Official changed (Bret Meyer ->
+# Marc Poulin) and EDUC-2027-WindhamCSD-00013's Project Director changed
+# (Christopher Norton -> Kaylie Cadorette), while Status and Status Date
+# stayed byte-identical on both rows. A status-only detector would never
+# see these, and the dashboard would show a stale point of contact
+# indefinitely. So every column is hashed/compared, not just Status.
+
+STATUS_REPORT_CSV = OUTPUT_DIR / "Application Status Report SHSO.csv"
+STATUS_SNAPSHOT_CSV = OUTPUT_DIR / "status_snapshot.csv"
+CHANGE_PLAN_JSON = OUTPUT_DIR / "change_plan.json"
+
+# ⚠ MUST be excluded from the row hash/diff. It increments every single
+# day, so including it would mark all ~1700 documents "changed" on every
+# morning's run -- the optimisation would appear implemented while
+# delivering nothing, because every run would still trigger a full
+# re-scrape of everything. It is also a column the operator has confirmed
+# is broken, and one Stage G's own merge already drops from output.
+DAYS_IN_STATUS_COL = "Days In Current Status"
+APPLICATION_ID_COL = "Application ID"
+
+
+def classify_kind(application_id: str) -> str:
+    """invoice | qtr | grant, from the Application ID text alone.
+
+    Checked in this order because an invoice ID can itself contain "QTR"-
+    adjacent text in some grant name segments -- '-INV-' is the more
+    specific/reliable signal and is always checked first.
+    """
+    upper = (application_id or "").upper()
+    if "-INV-" in upper:
+        return "invoice"
+    if "QTR" in upper:
+        return "qtr"
+    return "grant"
+
+
+def _row_signature(row: dict) -> tuple:
+    """Canonical, hashable signature of `row` over every column EXCEPT
+    Application ID (the join key) and Days In Current Status (excluded --
+    see DAYS_IN_STATUS_COL above). Values are stringified and .strip()ed
+    on both sides so a portal trailing-space quirk (see INV-6 in
+    architecture.md) can't manufacture a phantom change.
+
+    Two rows with this same signature are considered identical for change
+    detection purposes; a difference here is what triggers 'changed'.
+    """
+    return tuple(sorted(
+        (k, str(v).strip())
+        for k, v in row.items()
+        if k not in (None, APPLICATION_ID_COL, DAYS_IN_STATUS_COL)
+    ))
+
+
+def _diff_fields(current_row: dict, prior_row: dict) -> list[str]:
+    """Names of every column (excluding Application ID / Days In Current
+    Status) whose stripped value differs between the two rows. Union of
+    both rows' keys, so a column appearing/disappearing between exports
+    is also caught rather than silently ignored."""
+    keys = (set(current_row.keys()) | set(prior_row.keys())) - {
+        None, APPLICATION_ID_COL, DAYS_IN_STATUS_COL,
+    }
+    changed = [
+        k for k in keys
+        if str(current_row.get(k, "")).strip() != str(prior_row.get(k, "")).strip()
+    ]
+    return sorted(changed)
+
+
+def compute_change_plan(current_rows: list[dict], prior_rows) -> dict:
+    """PURE function -- full-row diff of `current_rows` (this run's
+    Application Status Report) against `prior_rows` (the prior snapshot,
+    or None if no snapshot exists yet).
+
+    Keyed on Application ID (.strip()ed). Every row is hashed over every
+    column EXCEPT Days In Current Status (see the warning above) to
+    decide new/changed/unchanged; changed rows also get a `fields` list
+    naming exactly which columns moved, via _diff_fields().
+
+    `prior_rows=None` means "no prior snapshot found" -- every row in
+    `current_rows` is classified 'new', and `prior_snapshot_found` is
+    False in the output, rather than raising.
+
+    Returns the change_plan.json structure documented in the task brief:
+    {generated, prior_snapshot_found, totals, grants, invoices, qtrs, work}.
+    """
+    generated = datetime.now(timezone.utc).isoformat()
+    prior_snapshot_found = prior_rows is not None
+
+    prior_by_id: dict[str, dict] = {}
+    if prior_snapshot_found:
+        for row in prior_rows:
+            key = str(row.get(APPLICATION_ID_COL, "")).strip()
+            if key:
+                prior_by_id[key] = row
+
+    totals = {"new": 0, "changed": 0, "unchanged": 0}
+    by_kind: dict[str, list[dict]] = {"grant": [], "invoice": [], "qtr": []}
+
+    for row in current_rows:
+        app_id = str(row.get(APPLICATION_ID_COL, "")).strip()
+        if not app_id:
+            continue  # defensive: skip any stray row with no key at all
+
+        prior_row = prior_by_id.get(app_id) if prior_snapshot_found else None
+
+        if prior_row is None:
+            reason = "new"
+            fields: list[str] = []
+        elif _row_signature(row) == _row_signature(prior_row):
+            totals["unchanged"] += 1
+            continue
+        else:
+            reason = "changed"
+            fields = _diff_fields(row, prior_row)
+
+        totals[reason] += 1
+        kind = classify_kind(app_id)
+        by_kind[kind].append({"id": app_id, "reason": reason, "fields": fields})
+
+    work = {
+        "scrape_grants": len(by_kind["grant"]),
+        "scrape_invoices": len(by_kind["invoice"]),
+        "scrape_qtrs": len(by_kind["qtr"]),
+    }
+    work["any"] = bool(by_kind["grant"] or by_kind["invoice"] or by_kind["qtr"])
+
+    return {
+        "generated": generated,
+        "prior_snapshot_found": prior_snapshot_found,
+        "totals": totals,
+        "grants": by_kind["grant"],
+        "invoices": by_kind["invoice"],
+        "qtrs": by_kind["qtr"],
+        "work": work,
+    }
+
+
+def write_change_plan(plan: dict) -> Path:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_path = OUTPUT_DIR / ".change_plan.json.tmp"
+    with tmp_path.open("w", encoding="utf-8") as f:
+        json.dump(plan, f, indent=2)
+    os.replace(tmp_path, CHANGE_PLAN_JSON)
+    return CHANGE_PLAN_JSON
+
+
+def run_stage_c2(commit_snapshot: bool = False) -> dict:
+    """Offline change-feed detector. Reads STATUS_REPORT_CSV (required --
+    this is Stage A's own output, so a missing file is a hard failure, not
+    a silent 'no changes'), diffs it against STATUS_SNAPSHOT_CSV (optional
+    -- first run has none), writes change_plan.json, and returns the plan.
+
+    `commit_snapshot`: only when True does this stage copy the just-read
+    STATUS_REPORT_CSV over STATUS_SNAPSHOT_CSV, advancing the snapshot.
+    Default False -- the snapshot must not advance until the run that
+    consumed this plan has actually succeeded, otherwise a failed run
+    silently swallows the changes it never processed. The caller (the
+    pipeline's --stages wiring) is responsible for passing True only at
+    the end of a successful run.
+    """
+    print("\n" + "=" * 70)
+    print("STAGE C2 -- change-feed detector (offline)")
+    print("=" * 70)
+
+    if not STATUS_REPORT_CSV.exists():
+        raise FileNotFoundError(
+            f"run_stage_c2: required input not found: {STATUS_REPORT_CSV} "
+            f"(this is Stage A's own output -- run Stage A first)"
+        )
+    with STATUS_REPORT_CSV.open("r", newline="", encoding="utf-8-sig") as f:
+        current_rows = list(csv.DictReader(f))
+
+    prior_rows = None
+    if STATUS_SNAPSHOT_CSV.exists():
+        with STATUS_SNAPSHOT_CSV.open("r", newline="", encoding="utf-8-sig") as f:
+            prior_rows = list(csv.DictReader(f))
+    else:
+        print(f"[Change Feed] no prior snapshot found at {STATUS_SNAPSHOT_CSV} -- "
+              f"treating all {len(current_rows)} row(s) as new")
+
+    plan = compute_change_plan(current_rows, prior_rows)
+
+    out_path = write_change_plan(plan)
+    print(f"[Change Feed] prior_snapshot_found={plan['prior_snapshot_found']}  "
+          f"totals={plan['totals']}")
+    print(f"[Change Feed] work -> scrape_grants={plan['work']['scrape_grants']} "
+          f"scrape_invoices={plan['work']['scrape_invoices']} "
+          f"scrape_qtrs={plan['work']['scrape_qtrs']} any={plan['work']['any']}")
+    print(f"[Change Feed] wrote -> {out_path}")
+
+    if commit_snapshot:
+        shutil.copy2(STATUS_REPORT_CSV, STATUS_SNAPSHOT_CSV)
+        print(f"[Change Feed] snapshot committed -> {STATUS_SNAPSHOT_CSV}")
+    else:
+        print("[Change Feed] commit_snapshot=False -- snapshot NOT advanced "
+              "(caller must commit only after a successful downstream run)")
+
+    return plan
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # A portal scrape may be running concurrently in the production folder while
@@ -1264,8 +1499,13 @@ def run_stage_g(stage_results: dict) -> dict:
 # ═══════════════════════════════════════════════════════════════════════════
 # PIPELINE WIRING — Stage A, then B, then C
 # ═══════════════════════════════════════════════════════════════════════════
-async def run_pipeline(page: Page, stages: str, prior_register_override: Optional[str]) -> None:
-    """Run the requested stages, in order: A, then B, then C.
+async def run_pipeline(
+    page: Page,
+    stages: str,
+    prior_register_override: Optional[str],
+    commit_snapshot: bool = False,
+) -> None:
+    """Run the requested stages, in order: A, then B, then C, then C2 (2).
 
     Stage C needs a "prior" register to diff against. If Stage B runs in
     this same pass, this preserves whatever grant_register.csv already
@@ -1318,11 +1558,16 @@ async def run_pipeline(page: Page, stages: str, prior_register_override: Optiona
               f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
         print(f"[Change Detection] wrote -> {out_path}")
 
+    if "2" in stages:
+        run_stage_c2(commit_snapshot=commit_snapshot)
+
     if "g" in stages:
         run_stage_g(stage_ok)
 
 
-async def main_async(stages: str, prior_register_override: Optional[str]) -> None:
+async def main_async(
+    stages: str, prior_register_override: Optional[str], commit_snapshot: bool = False
+) -> None:
     async with async_playwright() as playwright:
         try:
             browser = await playwright.chromium.connect_over_cdp(CDP_URL)
@@ -1339,7 +1584,7 @@ async def main_async(stages: str, prior_register_override: Optional[str]) -> Non
         page = context.pages[0] if context.pages else await context.new_page()
         print(f"Attached via CDP to existing browser. Starting page: {page.url}")
 
-        await run_pipeline(page, stages, prior_register_override)
+        await run_pipeline(page, stages, prior_register_override, commit_snapshot)
 
 
 def main() -> None:
@@ -1359,9 +1604,9 @@ def main() -> None:
     parser.add_argument(
         "--stages",
         default="abc",
-        help="Which stages to run this pass, any combination of a/b/c/g, e.g. 'ab', 'c', or 'g' "
-             "(default: abc). A stage combination made up of only c and/or g is fully offline and "
-             "does not require --cdp.",
+        help="Which stages to run this pass, any combination of a/b/c/2/g, e.g. 'ab', 'c', '2', "
+             "or 'g' (default: abc). '2' is the Stage C2 change-feed detector. A stage combination "
+             "made up of only c/2/g is fully offline and does not require --cdp.",
     )
     parser.add_argument(
         "--prior-register",
@@ -1370,21 +1615,29 @@ def main() -> None:
              "auto-preserved pre-run snapshot of grant_register.csv, or the existing "
              "grant_register.csv itself if Stage B did not run this pass.",
     )
+    parser.add_argument(
+        "--commit-snapshot",
+        action="store_true",
+        help="Only relevant when '2' is in --stages. Advances v3/data/status_snapshot.csv to the "
+             "just-read Application Status Report after Stage C2 writes change_plan.json. Default "
+             "False: the snapshot must not advance until the run that consumed the plan has "
+             "actually succeeded, so pass this only at the end of a successful run.",
+    )
     args = parser.parse_args()
 
     stages = args.stages.strip().lower()
-    if not stages or set(stages) - {"a", "b", "c", "g"}:
-        print(f"ERROR: --stages must be a combination of a/b/c/g only (got {args.stages!r})")
+    if not stages or set(stages) - {"a", "b", "c", "2", "g"}:
+        print(f"ERROR: --stages must be a combination of a/b/c/2/g only (got {args.stages!r})")
         sys.exit(1)
 
     needs_browser = bool(set(stages) & {"a", "b"})
 
     if not needs_browser:
-        # c/g only -- purely offline stages. No browser, no CDP, ever (this is a
+        # c/2/g only -- purely offline stages. No browser, no CDP, ever (this is a
         # hard requirement for Stage G specifically: a portal scrape may be
         # running concurrently in the production folder and must not be
         # disturbed by this script also attaching to a browser).
-        run_offline_stages(stages, args.prior_register)
+        run_offline_stages(stages, args.prior_register, args.commit_snapshot)
         return
 
     if not args.cdp:
@@ -1392,15 +1645,19 @@ def main() -> None:
         print("Run: py master_scrape_v3.py --cdp")
         sys.exit(1)
 
-    asyncio.run(main_async(stages, args.prior_register))
+    asyncio.run(main_async(stages, args.prior_register, args.commit_snapshot))
 
 
-def run_offline_stages(stages: str, prior_register_override: Optional[str]) -> None:
-    """Run any combination of the purely-offline stages (c, g) with NO browser
-    and NO CDP connection at all. Stage C here is the same offline diff the
-    async pipeline's 'c' block runs (reads the existing grant_register.csv,
-    writes register_changes.json) -- duplicated in miniature here rather than
-    reusing run_pipeline() so this path never touches asyncio/Playwright.
+def run_offline_stages(
+    stages: str, prior_register_override: Optional[str], commit_snapshot: bool = False
+) -> None:
+    """Run any combination of the purely-offline stages (c, 2, g) with NO
+    browser and NO CDP connection at all. Stage C here is the same offline
+    diff the async pipeline's 'c' block runs (reads the existing
+    grant_register.csv, writes register_changes.json) -- duplicated in
+    miniature here rather than reusing run_pipeline() so this path never
+    touches asyncio/Playwright. Stage C2 (run_stage_c2) is inherently
+    offline already and is called directly, unduplicated.
     """
     stage_ok: dict[str, bool] = {}
     register_csv_path = OUTPUT_DIR / "grant_register.csv"
@@ -1424,6 +1681,9 @@ def run_offline_stages(stages: str, prior_register_override: Optional[str]) -> N
             print(f"[Change Detection] new={len(result['new_grants'])} renamed={len(result['renamed'])} "
                   f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
             print(f"[Change Detection] wrote -> {out_path}")
+
+    if "2" in stages:
+        run_stage_c2(commit_snapshot=commit_snapshot)
 
     if "g" in stages:
         run_stage_g(stage_ok)
