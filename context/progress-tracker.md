@@ -29,6 +29,26 @@ Design: `v3/docs/PIPELINE-DESIGN.md` · Build plan: `v3/docs/BUILD-PLAN.md`
 - **D-7** One browser, one login. Stage A stays strictly serial (vendor constraint).
 - **D-8** Contacts join **per grant**, never per organization — DMV has 16 grants and 9 distinct Project Directors.
 
+### Status (end of 2026-08-26 session)
+
+**See `v3/docs/STATE-2026-08-26.md` for the handoff document.**
+
+Built and verified: Stage A (report grids, Excel eliminated), B (register, 177
+docs with Document GUID), C (register diff), C2 (change feed — the primary run
+driver), D (label-driven budgets), G (normalise/merge/publish gated).
+Stage E was eliminated — the AOT reports carry document links, so landing-page
+walking was never needed. Stage F exists as `_probe/fr_cdp.py` but is not yet
+folded in or driven by C2.
+
+**The change feed proven live:** 1,712 documents scanned, 11 needed attention
+(9 new, 2 changed), 1,701 skipped — roughly a 100× reduction against a full sweep.
+
+Data refreshed: FR detail 377 → 1,099 rows (97% of invoices); Indirect Cost
+re-scraped and verified unchanged since April; invoice Status History being
+captured for the first time (timestamps and names per transition).
+
+Findings F-1…F-72 and decisions D-1…D-18 in `v3/docs/SCRAPER-AUDIT-2026-08-25.md`.
+
 ### Status (end of 2026-08-25 session)
 
 **Built, verified, committed:** Stage A (report grids — Excel replaced, all 7

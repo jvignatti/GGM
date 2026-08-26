@@ -2144,3 +2144,68 @@ Rendering `Last Saved` on the IC panel — and flagging when it predates the gra
 most recent invoice — turns an invisible failure into a visible one, at zero
 scraping cost. Consistent with the publish-gate principle: make staleness
 observable rather than assuming freshness.
+
+---
+
+### F-72 · ⭐ Invoice Status History — timestamps AND names per transition
+
+The operator opened an invoice's Status History page. It carries far more than
+anything the pipeline held:
+
+```
+Invoice in Process               8/17/2026 11:11:15 AM   Aldijana Zolj
+Invoice Submitted                8/17/2026  1:09:07 PM   Aldijana Zolj   "EDU April 2026"
+Program Coordinator In Review    8/17/2026  1:09:08 PM   Aldijana Zolj
+Program Administrator In Review  8/17/2026  2:25:10 PM   Jean Carlo Vignatti
+Accounts Payable Processing      8/18/2026  1:17:49 PM   Danielle Record
+Payment Processed                8/20/2026  6:15:53 AM   Lindsay White
+```
+
+Compared with what was already captured:
+
+| Source | Dates | People | Transitions | Scope |
+|---|---|---|---|---|
+| `Status Report` | ❌ days only | ❌ | ✅ | **grants only** (177) |
+| FR form | 3 signature dates | 3 names | ❌ final state | invoices |
+| **Invoice Status History** | **✅ to the second** | **✅ per step** | **✅ all** | invoices |
+
+`table#DocumentProcessStepList`, columns `Status | Date/Time | Person | Notes`.
+
+**Unlocks:** real cycle time per stage (1h16m with the PC, 23h at Program
+Administrator, 41h in Accounts Payable, 3 days to payment on the example above),
+who touched what and when, invoice-level bottlenecks, and a properly dated contact
+history.
+
+### D-17 · ⚠⚠ Status History CANNOT be scraped concurrently
+
+`/DocumentFramework/DocumentStatusHistory` carries **no `documentGUID`** and
+resolves purely against the session's current document (F-40). Two concurrent
+workers would interleave set-context and read-history, silently returning one
+invoice's history labelled as another's.
+
+**`CONCURRENCY` must stay 1 for this scrape.** This is the one job that cannot be
+parallelised — unlike the FR form, whose URL is self-addressing and which was A/B
+tested safe at concurrency 5.
+
+Mitigation implemented in `_probe/hist_cdp.py`: after reading the page, the
+document name in `#docAuxNavTopperLink` is compared against the invoice just
+opened. On mismatch the response is **discarded**, not recorded.
+
+### D-18 · Invoice accounting boundaries (operator)
+
+| Status | Numbers countable? | Done? |
+|---|---|---|
+| Invoice in Process | no | no |
+| **Invoice Modifications Required** | **no** — treated the same as in-process; not final until resubmitted | no |
+| Invoice Submitted / Program Coordinator In Review | no | no |
+| **Program Administrator In Review** | **yes — the number has reached the operator's desk and is final** | no |
+| Accounts Payable Processing | yes | no |
+| **Payment Processed** | yes | **yes — fully done** |
+
+⚠ This supersedes the `awaiting_payment` rule implemented in Stage G, which keys on
+"has a PC signature date". That wrongly includes an invoice previously signed and
+since returned as `Invoice Modifications Required`. **Rekey on status reaching
+`Program Administrator In Review` or later, excluding `Payment Processed`.**
+
+Once `Payment Processed` is reached, the Status History holds the complete record —
+which is why capturing it removes the need to infer timing from signature fields.
