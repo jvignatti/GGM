@@ -1504,3 +1504,152 @@ Stage C is re-scoped: the register diff becomes a secondary check for the GUID
 rename signal (F-27), while the Application Status Report diff becomes the
 **primary driver** of every run. Stage A must therefore run this report first, not
 in arbitrary order.
+
+### F-60 · ⭐ The SHSO Financial Report is a ledger of PAYMENTS — verified
+
+**User's model, 2026-08-25:** the Financial Report only changes when an invoice
+reaches `Payment Processed`; it does not move while the invoice is upstream of
+Accounts Payable.
+
+**Verified exactly.** For `EDUC-2026-BAADA-00031-GR1997`, every monthly column
+equals that month's invoice `GrantPayment`, to the cent:
+
+| Month | Financial Report | Invoice payment |
+|---|---|---|
+| October | 1,000.00 | 1,000.00 |
+| November | 155.00 | 155.00 |
+| December | 1,000.00 | 1,000.00 |
+| January | 250.00 | 250.00 |
+| … | … | … |
+| July | 2,000.00 | 2,000.00 |
+| **Total** | **13,405.00** | **13,405.00** |
+
+Generalised across every grant whose invoice set is fully captured in the FR
+extract: **15 of 15 reconcile to the cent, 0 mismatches**, spanning EDUC, TRCC,
+EE and DRE.
+
+### Consequences
+
+1. **`financial[]` only needs refreshing when an invoice reaches
+   `Payment Processed`.** Under D-11, that is a specific status transition the
+   change feed already detects — so the report can be skipped entirely on runs
+   where no invoice was paid.
+2. **It is a derived view, not an independent source.** Everything in it is
+   recoverable from FR `GrantPayment` grouped by invoice month.
+3. **Therefore it is a free integrity check (INV-12).** Sum of `GrantPayment`
+   over `Payment Processed` invoices must equal the Financial Report's monthly
+   total, per grant. A mismatch means the scrape is incomplete, an invoice status
+   is stale, or the vendor's own numbers disagree — all worth surfacing rather
+   than silently rendering.
+
+### ⚠ The alias trap struck again — third time today
+
+The first reconciliation run reported **6 mismatches, all DRE, all showing
+`paid = 0.00`** against report totals of up to $39,880.51. The data was fine.
+DRE renders **`lblGrantPayment`** where every other type renders `GrantPayment`
+(F-42), so the payment column read as empty and the check invented six confident
+financial discrepancies.
+
+Same root cause as LOG-2 (F-26) and the EE/DRE budget-total divergence (F-57).
+Reading a vendor alias without type-mapping does not fail loudly — it produces
+plausible, precisely-wrong numbers. This is the third independent instance in one
+day and is the strongest argument yet for D-10: capture everything raw, map
+explicitly per type, and fail loudly on a missing label rather than defaulting.
+
+### F-61 · The payment boundary is `Payment Processed`, not Accounts Payable — verified
+
+`EDUC-INV-May-2026-VTDPS-00210`, status `Accounts Payable Processing`:
+
+| Field | Value |
+|---|---|
+| `GrantPayment` | $14,629.67 |
+| `PCSigDate` | 08/24/2026 — **signed** |
+| `PASigDate` | 08/24/2026 — **signed** |
+| `PETotal` | $245,106.83 |
+| `CPETotal` | $14,629.67 |
+
+Its parent grant's Financial Report contains **October through April — no May row.**
+
+So an invoice can be fully signed by both the Program Coordinator and the Program
+Administrator, carry a payment amount, and sit in Accounts Payable, while the
+ledger still does not show it. **The Financial Report registers only at
+`Payment Processed`.**
+
+### INV-13 · `PETotal` reconciles against the Financial Report
+
+Summing that grant's Financial Report months:
+
+```
+17,959.11 + 14,897.49 + 26,441.26 + 79,028.11
+         + 14,166.39 + 27,144.24 + 65,470.23  =  245,106.83
+```
+
+Exactly the invoice's `PETotal`, to the cent. Two independently maintained vendor
+views agreeing gives a second free integrity check:
+
+> On any invoice, `PETotal` == sum of the Financial Report's monthly columns for
+> all prior months of that grant. A mismatch means a missed payment, a stale
+> scrape, or a vendor inconsistency — surface it rather than render it.
+
+(INV-12, from F-60: sum of `GrantPayment` over `Payment Processed` invoices ==
+the Financial Report's monthly total per grant. Verified 15/15.)
+
+### F-62 · A dashboard state neither vendor view shows: AWAITING PAYMENT
+
+Between `Program Administrator` signature and `Payment Processed` there is a real
+window where money is fully authorised but absent from the ledger. For the grant
+above that is **$14,629.67 committed and undisbursed** — invisible in the
+Financial Report (not yet paid) and unremarkable in the invoice list (just another
+status).
+
+GGM can show it because it holds both views. Proposed derived field per grant:
+
+```
+awaiting_payment = sum(GrantPayment) over invoices whose status is past
+                   signature but not yet Payment Processed
+```
+
+There are 14 non-terminal invoices portal-wide right now, 8 of them at Accounts
+Payable Processing.
+
+---
+
+## D-12 · The optimised run — check, stop, or act
+
+**User, 2026-08-25:** *"run, check — no changes, stop. Changes detected, verify,
+run the changes, and there you go."*
+
+```
+1. FETCH   Application Status Report                        1 request, ~10s
+2. DIFF    vs status_snapshot.csv, hashing every column
+           EXCEPT Days In Current Status                    offline
+3. STOP    if nothing changed -> commit snapshot, done      a quiet run ends here
+4. ACT     only on what changed:
+
+     contact fields only    -> NO FETCH AT ALL. The report already carries the
+                               new contact; merge it straight into the JSON.
+     grant row changed      -> landing page (budget + IC) + register row
+     invoice changed        -> that invoice's FR form
+     invoice -> Payment Processed
+                            -> ALSO refresh the SHSO Financial Report (F-60/F-61:
+                               it moves at this transition and no other)
+     QTR changed            -> status already in the report; no fetch
+
+5. VERIFY  INV-12 and INV-13 against the refreshed data
+6. MERGE   union on key; never replace, never shrink
+7. PUBLISH gated on every stage that ran having succeeded
+8. COMMIT  the snapshot ONLY after a successful publish
+```
+
+**Why step 4's first branch matters:** a Project Director change costs *zero*
+fetches. The Application Status Report already contains the new value, so the
+change is detected and applied in the same request. Under the old model this
+change was not merely expensive — it was undetectable (F-53, D-11).
+
+**Cost profile.** A quiet weekday run is one request and a diff. A typical run —
+the user reported 3 modified documents today — is one request plus three. The
+full 1133-invoice pass being run now is a one-time baseline, not a recurring cost.
+
+**The AOT reports are dropped entirely** — verified fully redundant with the
+Application Status Report (identical 1127 invoice keys, identical 399 report keys,
+zero status disagreements).

@@ -12,7 +12,27 @@ Status legend: 🔨 in progress · 🔲 not started · ✅ done
 | **D** | Budget + IC refresh — **only for grants C flagged** | `CONCURRENCY` | 🔲 |
 | **E** | Invoices + QTRs from landing pages | `CONCURRENCY` | 🔲 |
 | **F** | FR forms, incremental | `CONCURRENCY` | 🔲 |
-| **G** | Normalise → merge → publish (gated) | offline | 🔲 |
+| **G** | Normalise → merge → publish (gated) | offline | ✅ |
+
+### The run, as decided (D-12)
+
+```
+FETCH   Application Status Report            1 request
+DIFF    vs snapshot, excluding Days In Current Status
+STOP    if nothing changed
+ACT     contacts only  -> no fetch, merge from the report itself
+        grant changed  -> landing page (budget + IC) + register
+        invoice        -> its FR form
+        -> Payment Processed -> also the SHSO Financial Report
+        QTR            -> no fetch, status already in the report
+VERIFY  INV-12, INV-13
+MERGE   union on key; never replace, never shrink
+PUBLISH gated on stage success
+COMMIT  snapshot only after a successful publish
+```
+
+A quiet run is one request and a diff. The AOT reports are dropped — verified
+redundant with the Application Status Report.
 
 Config targets: `PAGE_TIMEOUT = 25_000` · `NAV_PAUSE = 3.0` · `CONCURRENCY = 5`
 (Stage A is exempt from `CONCURRENCY` and always runs one report at a time.)
