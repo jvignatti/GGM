@@ -535,6 +535,20 @@ td { padding: 8px 14px; vertical-align: middle; }
 .contact-line { display: block; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-secondary); text-decoration: none; margin-top: 4px; word-break: break-all; }
 .contact-line:hover { color: var(--accent, #1f6feb); text-decoration: underline; }
 .contact-none { font-family: 'Lexend', sans-serif; font-size: 10px; color: var(--text-faint); margin-top: 4px; font-style: italic; }
+/* ─── LIFECYCLE ─────────────────────────── */
+.lc-stages { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
+.lc-row { display: grid; grid-template-columns: 1fr 210px 52px; align-items: center; gap: 10px; padding: 3px 0; }
+.lc-name { font-family: 'Lexend', sans-serif; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-bar-wrap { background: var(--surface-alt, rgba(127,127,127,.12)); border-radius: 3px; height: 12px; overflow: hidden; }
+.lc-bar { height: 100%; background: var(--text-faint); border-radius: 3px; }
+.lc-bar.hot { background: var(--red, #d33); }
+.lc-bar.warm { background: var(--amber, #d29922); }
+.lc-days { font-family: 'JetBrains Mono', monospace; font-size: 11px; text-align: right; color: var(--text); }
+.lc-row.terminal .lc-name { color: var(--text-faint); font-style: italic; }
+.lc-row.terminal .lc-days { color: var(--text-faint); }
+.lc-note { font-size: 10px; color: var(--text-faint); padding: 0 14px 12px; font-style: italic; }
+.sub-flag { display: inline-block; font-family: 'Lexend', sans-serif; font-size: 10px; font-weight: 600; color: var(--amber, #d29922); border: 1px solid var(--amber, #d29922); border-radius: 3px; padding: 1px 6px; margin-left: 8px; }
+.sub-line { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
 
 /* ─── FINANCIAL PANEL ───────────────────── */
 .fin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid var(--border); }
@@ -1345,6 +1359,10 @@ function showDetail(gn, sourceList) {
       ${contactCard("Project Director",     grant.contacts?.projectDirector,     grant["Project Director"])}
       ${contactCard("Financial Officer",    grant.contacts?.financialOfficer,    grant["Financial Officer"])}
     </div>
+    ${submitterBlock(grant)}
+
+    <!-- LIFECYCLE -->
+    ${lifecycleSection(grant)}
 
     <!-- FINANCIAL PANEL -->
     <div class="section-head">Budget & Expenditure</div>
@@ -1980,6 +1998,63 @@ function heroLink(url, icon, label) {
   const u = str(url);
   if (!u.startsWith("http")) return `<span class="hero-link off">${icon} ${label}</span>`;
   return `<a class="hero-link" href="${esc(u)}" target="_blank" rel="noopener">${icon} ${label}</a>`;
+}
+
+// ─── LIFECYCLE ───────────────────────────────────────────────────────────────
+// Rendered from Status Report data: one row per status the grant passed through,
+// with days spent in each. Terminal statuses are shown but greyed and excluded
+// from the total -- a grant's CURRENT status accumulates days indefinitely, so
+// counting it measures elapsed time since execution, not process friction.
+const LC_TERMINAL = ["Agreement Executed", "Application Denied", "Amendment Request Cancelled"];
+
+function lifecycleSection(grant) {
+  const lc = grant && grant.lifecycle;
+  if (!lc || !Array.isArray(lc.stages) || !lc.stages.length) return "";
+  const stages = lc.stages;
+  const worst = Math.max(...stages.filter(s => !LC_TERMINAL.includes(s.status)).map(s => num(s.days) || 0), 1);
+  const rows = stages.map(s => {
+    const term = LC_TERMINAL.includes(s.status);
+    const d = num(s.days) || 0;
+    const pct = term ? 0 : Math.round((d / worst) * 100);
+    const cls = term ? "" : (d >= worst * 0.6 ? "hot" : (d >= worst * 0.25 ? "warm" : ""));
+    return `<div class="lc-row${term ? " terminal" : ""}">
+      <div class="lc-name" title="${esc(str(s.status))}">${esc(str(s.status))}</div>
+      <div class="lc-bar-wrap">${term ? "" : `<div class="lc-bar ${cls}" style="width:${pct}%"></div>`}</div>
+      <div class="lc-days">${d}d</div>
+    </div>`;
+  }).join("");
+  return `
+    <div class="section-head">Lifecycle</div>
+    <div class="panel">
+      <div class="fin-grid">
+        <div class="fin-cell"><div class="fin-label">Days to execution</div>
+          <div class="fin-amount">${num(lc.total_days) || 0}</div>
+          <div class="fin-sub">excludes current status</div></div>
+        <div class="fin-cell"><div class="fin-label">Current status</div>
+          <div class="fin-amount" style="font-size:14px">${esc(str(lc.current_status) || "—")}</div></div>
+        <div class="fin-cell"><div class="fin-label">Stages</div>
+          <div class="fin-amount">${num(lc.stage_count) || stages.length}</div></div>
+      </div>
+      <div class="lc-stages">${rows}</div>
+      <div class="lc-note">Days in each stage, from the vendor's Status Report. Sequence only — the source carries no calendar dates.</div>
+    </div>`;
+}
+
+// Who actually submitted this grant's invoices, which is not always the Financial
+// Officer of record. Rendered under Contacts; silent when there is nothing to say.
+function submitterBlock(grant) {
+  const subs = grant && grant.submitters;
+  if (!Array.isArray(subs) || !subs.length) return "";
+  const latest = subs[subs.length - 1];
+  const flag = grant.submitter_mismatch
+    ? `<span class="sub-flag">differs from FO of record</span>` : "";
+  const lines = subs.map(s =>
+    `<div class="sub-line">${esc(str(s.name))} — ${num(s.count) || 0} invoice(s), ${esc(str(s.first))} → ${esc(str(s.last))}</div>`
+  ).join("");
+  return `<div style="margin-top:10px">
+      <div class="contact-role">Submits invoices${flag}</div>
+      ${lines}
+    </div>`;
 }
 
 // Renders one contact. `c` is the per-grant contacts object from the Application

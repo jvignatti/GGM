@@ -1802,3 +1802,345 @@ carries `FR Form URL`. Both must survive into the published JSON.
 
 **No new scraping is required to satisfy D-4 or D-5.** The work is: run
 `scrape_financial.py`, have `merge_json()` read its output, and render it.
+
+### F-65 · GEARS keeps no history of contact changes — GGM can
+
+**User, 2026-08-26:** *"the changes in GEARS never update this — another win for
+the vendor."*
+
+The Application Status Report carries only the **present** Project Director,
+Financial Officer and Authorizing Official. When one changes, the previous value
+is overwritten with no record anywhere in the portal. This is structurally the
+same defect as the budget problem (F-60/F-61): the vendor stores current state and
+discards the transition.
+
+Observed live during this session: between the 09:51 export and the 13:16 scrape,
+`EE-2027-Washington-00007` changed Authorizing Official (Bret Meyer -> Marc
+Poulin) and `EDUC-2027-WindhamCSD-00013` changed Project Director (Christopher
+Norton -> Kaylie Cadorette). Neither transition is recoverable from the portal —
+only the fact that the value is now different from a snapshot we happened to hold.
+
+**GGM can close this at near-zero cost.** Stage C2 already performs a full-row
+diff and reports the changed field names, e.g.
+`{"id": "...", "reason": "changed", "fields": ["Project Director"]}`.
+A contact ledger is therefore only a matter of *appending* rather than
+overwriting:
+
+```
+contact_history.csv
+  changed_at, grant_number, document_guid, role, old_name, new_name,
+  old_email, new_email, source_status, source_status_date
+```
+
+No additional fetching: the old value is in the snapshot, the new value is in the
+report just pulled. Requires the snapshot to be retained (it already is) and the
+diff to emit before/after values (it currently emits field names only).
+
+**Why it matters operationally:** the question the user actually asked was *"wasn't
+she on a different year?"* — a question about *when* a contact changed, which no
+vendor view can answer. Same class as "when did this budget move", which is the
+founding purpose of the system (see `project_why_ggm_exists`).
+
+⚠ Note this makes the dataset a record of personnel changes over time. It is
+internal-use only (D-1) and already covered by the PII disclosure obligation, but
+a change *ledger* is more sensitive than a current-value snapshot and should be
+named explicitly in the IT data inventory.
+
+### F-66 · ⭐ Contact history IS recoverable — the FR form records who submitted
+
+Correction to F-65's conclusion. I stated that a contact change leaves no trace and
+that a ledger could only be built forward from C2 diffs. That is wrong: **every
+Financial Reimbursement form records `SubrecipientAO` and `SubmitDate`** — the
+person who actually submitted that invoice, at that time. The history is not
+missing, it is distributed across invoices instead of held in a contact record.
+
+Example the user pointed at, `EDUC-INV-Jun-2026-VTDPS-00216`:
+
+| Field | Value |
+|---|---|
+| `SubrecipientAO` | **Aldijana Zolj** |
+| `SubmitDate` | 07/21/2026 |
+| `ProgramCoordSignature` / `PCSigDate` | Jean Carlo Vignatti / 07/22/2026 |
+| `ProgramAdminSignature` / `PASigDate` | Danielle Record / 07/22/2026 |
+
+Reconstructed across all captured VTDPS invoices:
+
+| Submitter | Range | Invoices |
+|---|---|---|
+| **Aldijana Zolj** | 2026-03-18 → 2026-08-20 | **28** |
+| Melissa Austin | 2026-03-18 | 1 |
+
+### F-67 · Contact of record != who actually submits
+
+`Nathalie Townsley` is the Financial Officer of record on **nine** VTDPS grants
+across FY25 and FY26 (per the Application Status Report), yet has submitted
+**zero** invoices. Aldijana Zolj submits them.
+
+Neither vendor view shows this: the Application Status Report gives only the
+current nominal contact, and the invoice gives only the submitter. Holding both,
+GGM can surface the divergence — which matters directly for the "who do I call
+about this grant" question the contacts panel exists to answer.
+
+**Proposed dashboard signal:** alongside the three contact cards, show the actual
+submitter derived from that grant's most recent invoice, flagged when it differs
+from the Financial Officer of record.
+
+**Proposed derived dataset** (no new fetching — all from FR data already collected):
+
+```
+submitter_history: grant_number, document_guid, submitter, first_submit,
+                   last_submit, invoice_count
+```
+
+⚠ Currently derived from 695 of 1133 invoices; the timeline will fill in as the
+catch-up completes. Any range shown must be labelled as bounded by the data
+captured, not presented as authoritative history.
+
+### F-68 · ⚠ `DREQTR` vs `DRE-QTR` is a permanent false positive in the change feed
+
+The vendor emits DRE quarterly report numbers without the dash in some places:
+`DREQTR1-2026-Chittenden-00003`. The Step-2 scraper normalises this to
+`DRE-QTR1-...` on capture (long-standing known issue), but the **Application
+Status Report emits the raw un-dashed form**.
+
+Measured coverage of documents we hold URLs for:
+
+| | In status report | URL held | True gap |
+|---|---|---|---|
+| Invoices | 1127 | 1127 | **0** |
+| QTRs | 399 | 395 | **0** — the 4 "missing" are all `DREQTR*`, present under the normalised name |
+
+**Consequence for C2 (D-11):** the change feed keys on `Application ID`. Those four
+QTRs will never match our stored key, so every run classifies them as `new`,
+triggers a needless fetch, and reports change where none exists. A permanent
+false positive — and the real damage is that it teaches the operator to ignore
+"new document" signals.
+
+**Fix:** normalise the key in ONE place — a canonical `document_key()` applied to
+both sides of the C2 diff and in Stage G, not inside a single scraper. Rule:
+`^DREQTR(\d)` -> `DRE-QTR\1`. Anything added later that touches document numbers
+must use the same function rather than re-implementing it.
+
+### Stage E — scope, revised (user, 2026-08-26)
+
+The user observed that invoice URLs are already held and asked whether only QTRs
+remain. Verified: **for every document that exists today, both invoice and QTR
+URLs are already held — Stage E adds nothing.**
+
+It is still required, for future documents only:
+
+- The Application Status Report reports a new invoice or QTR **exists** but
+  carries **no URL** (ReportBuilder grids have no document links, F-51).
+- A new document's URL exists only on its **parent grant's landing page**.
+- Without Stage E, C2 would report "new invoice detected" and nothing downstream
+  could fetch it — returning to a hand-maintained list.
+
+Two corrections to the framing:
+1. Not "only QTRs" — invoices and QTRs are in the **same** auxNav sub-windows
+   (`5000008`, `5000009`) on the **same** landing page. One fetch yields both.
+2. Under D-12 it is nearly free: Stage E runs only for grants C2 flagged. A quiet
+   run costs zero fetches; a month-end costs at most 58 landing pages.
+
+---
+
+### F-69 · ⭐ CORRECTION — the AOT reports DO carry document links. Stage E is unnecessary.
+
+**This reverses F-51 and the "AOT reports are droppable" claim in F-…/D-11.**
+
+F-51 stated that ReportBuilder grids carry no document links. That was generalised
+from **two** reports (Application Status, SHSO Financial) and never tested on the
+two that matter. Verified live 2026-08-26:
+
+| Report | Rows rendered | Rows with `documentGUID` |
+|---|---|---|
+| AOT RequisitionClaimsInvoices | 25 (of 1128) | **25** |
+| AOT MonitoringReporting | 25 | **25** |
+
+```
+EDUC-INV-Apr-2025-VTDPS-00103
+  -> ../DocumentFramework?documentGUID=00B94696-AD9B-4DD1-AA0F-A52BA6E94985
+                         &sym=FC231835-73C6-440F-...
+```
+
+Note invoices and QTRs use `sym=FC231835-...`, distinct from the grant documents'
+`sym=E7AE802C-...`.
+
+**The AOT reports are therefore NOT droppable.** They are redundant with the
+Application Status Report in *content* (identical keys, identical statuses) but
+they are the **only source of invoice and QTR URLs**. Dropping them, as previously
+recommended, would have removed the pipeline's only way to reach a newly-appeared
+invoice or quarterly report.
+
+### D-14 · The run loop, as the operator specified it
+
+```
+1. Application Status Report  ->  detect what changed
+2. route by change type:
+     invoice changed      -> AOT RequisitionClaimsInvoices  -> invoice URLs
+     QTR changed          -> AOT MonitoringReporting        -> QTR URLs
+     grant status changed -> CustomSearch / DocumentList    -> grant landing pages
+     contact fields only  -> no fetch; the report already carries the value
+     nothing changed      -> STOP
+3. fetch only the affected documents (FR form / QTR / grant), any combination
+4. merge, verify invariants, publish gated, commit snapshot on success
+```
+
+Worked examples given by the operator: *5 changes all invoices -> only the invoice
+path runs. 1 QTR change -> only the quarterly path. 3 grant status changes -> open
+those documents and see what moved.*
+
+**Stage E (landing-page auxNav scraping for invoice/QTR lists) is removed from the
+build.** Its sole purpose was discovering URLs for new documents; the AOT reports
+supply them directly, at one fetch per document type rather than one per grant.
+
+Remaining build work is therefore only:
+- **Stage F** — fold `_probe/fr_cdp.py` into `master_scrape_v3.py` and drive it
+  from the C2 change plan rather than a full sweep.
+- **document_key()** — canonical `DREQTR<n>` -> `DRE-QTR<n>` on both sides of the
+  diff (F-68).
+- **submitter_history** — derived, no fetching (F-66/F-67).
+
+### D-15 · An EE or DRE invoice also triggers the Supervisors Report
+
+**User, 2026-08-26.** Verified: `Supervisors Report` has **1540 rows, all 1540
+joining to an invoice number** — never to a grant number. By grant type of the
+matched invoice:
+
+| Type | Rows |
+|---|---|
+| EE | **1437** |
+| DRE | **103** |
+| EDUC / TRCC | **0** |
+
+So the trigger is exact: **an EE or DRE invoice change requires refetching the
+Supervisors Report; an EDUC or TRCC invoice never does.** Added to the D-14 routing
+table.
+
+### F-70 · ⭐ The Status Report is a per-grant LIFECYCLE HISTORY — entirely unused
+
+`Status Report` looked like a thin subset of the Application Status Report. It is
+not. **2302 rows across only 177 unique Application IDs** — roughly 13 rows per
+grant, one per status the grant has passed through, with days spent in each.
+
+`EDUC-2026-VTDPS-00024-MU0456`, 21 rows in lifecycle order:
+
+| Status | Days |
+|---|---|
+| Application in Process | 7 |
+| Application Submitted | 0 |
+| **Application In Review** | **117** |
+| Application Modifications Required | 9 |
+| Application Modifications Submitted | 0 |
+| Application In Review | 117 |
+| **Review Complete** | **56** |
+| Risk Assessment In Process | 5 |
+| Agreement In Review | 7 |
+| Program Coordinator / Director of Highways / CFO / Fed Program Admin / AAG Signature Required | 0–1 each |
+| Subrecipient Signature Submitted | 2 |
+| Executive Signatures Submitted | 5 |
+| **Agreement Executed** | **216** |
+
+**The entire amendment workflow is present as distinct statuses** — `Amendment
+Request In Process` (17), `Amendment Request In Review` (19), `Amendment In Review`
+(25), `Amendment Risk Assessment In Process` (14), `Amendment Subrecipient
+Signature Required` (17), `Amendment Executive Signatures Submitted` (12). That is
+the multi-step signing process the user described, fully observable.
+
+**It feeds nothing in the dashboard today** (0 references, F-44).
+
+What it enables, with no new fetching:
+- **Real aging per grant** — time spent in each stage, replacing the broken
+  `Days In Current Status` (D-13 note).
+- **Bottleneck analysis** — the example above sat 117 days in Application In
+  Review and 56 in Review Complete. Across 177 grants this shows where the
+  process actually stalls.
+- **Approval-chain timing** — PC -> Director of Highways -> CFO -> Fed Program
+  Admin -> AAG -> Subrecipient -> Executive, per grant.
+- **Amendment lifecycle tracking**, distinct from the base grant workflow.
+
+⚠ **Limitation:** rows carry `Days in Status` but **no absolute dates**. The
+sequence gives durations and ordering, not timestamps. Elapsed time is derivable
+by summing; a calendar date is not. Do not present derived dates as if observed.
+
+⚠ Row order appears to be lifecycle order but the export carries no explicit
+sequence column. Confirm ordering is stable across runs before relying on it.
+
+### F-71 · Lifecycle timing — 88% of the wait is review, 3.5% is signatures
+
+**User, 2026-08-26:** `Agreement Executed` must be excluded — it is the *current*
+status of an executed grant, so its day count is "time since execution", not time
+spent waiting. Including it inflates every average and hides the real picture.
+
+Excluding terminal statuses (`Agreement Executed`, `Application Denied`,
+`Amendment Request Cancelled`), across all 177 grants — **38,142 waiting days**:
+
+| Group | Days | Share |
+|---|---|---|
+| **Application In Review + Review Complete** | **33,470** | **87.8%** |
+| All seven signature stages combined | 1,332 | 3.5% |
+| Risk assessment stages | 372 | 1.0% |
+| Everything else | 2,968 | 7.8% |
+
+Per status:
+
+| Status | Total | Avg | Max | n |
+|---|---|---|---|---|
+| Application In Review | 26,475 | **131.7** | 277 | 201 |
+| Review Complete | 6,995 | 35.5 | 131 | 197 |
+| Application in Process | 1,662 | 9.4 | 26 | 177 |
+| Subrecipient Signature Required | 457 | 3.4 | 47 | 136 |
+| Agreement In Review | 457 | 2.2 | 36 | 205 |
+| Amendment Request In Review | 302 | 15.9 | 63 | 19 |
+
+**Time to execution per grant: median 206 days, mean 215, max 424**
+(`EDUC-2025-Vergennes -00016-GR1900-1`).
+
+**Interpretation:** the elaborate seven-stage signing chain — Program Coordinator,
+Director of Highways, CFO, Fed Program Admin, AAG, Subrecipient, Executive — costs
+3.5% of total elapsed time, most stages averaging under four days. The delay is
+concentrated almost entirely in review.
+
+**Dashboard rule:** exclude terminal statuses from any aging or bottleneck metric.
+A grant's *current* status accumulates days indefinitely and is not a measure of
+process friction.
+
+This is derived entirely from `Status Report`, a file the pipeline downloaded and
+discarded on every run (F-1, F-44).
+
+### D-16 · Indirect Cost refresh stays MANUAL and operator-owned
+
+**User, 2026-08-26:** *"it shouldn't change, but normally changes sometimes, and I
+will manually run a script to update the JSON — that is on me."*
+
+No automatic trigger will be built for indirect cost. Recorded so a later session
+does not "helpfully" add one.
+
+**Current state:** `Indirect Cost.csv` is the **2026-04-26** extract — 114 rows, 40
+columns. Four months stale.
+
+**Two distinct things, easily conflated:**
+
+| | Source | Status |
+|---|---|---|
+| IC summary — `lblIndirectCostsTotal`, `monApvIndirectCostsTotal` | grant landing page | ✅ Stage D reads it live |
+| **IC detail — 40 columns** (approved ICR rate, ICR charged, de minimis + cap, MTDC base, per-category cost/indirect splits, EE OP/DUI/DD indirect) | **Indirect Costs sub-form** | ❌ **April, manual refresh** |
+
+CLAUDE.md rule 4 — the IC panel shows only when `ICR Charged on Grant > 0 AND
+Total Indirect Costs > 0` — depends on the **detail** file. So the dashboard's IC
+panel currently renders entirely from April data.
+
+⚠ The Indirect Costs sub-form is reached by a **sidebar link**, which is the
+session-context URL class from F-63. Any script touching it must visit the grant
+landing page and follow the link found *in that response* — never a stored URL.
+
+### Proposed mitigation — surface IC staleness rather than hide it
+
+The risk with a manual refresh is silent staleness: the panel shows April numbers
+with no indication they are April. The vendor already provides a per-grant
+`Last Saved` on the IC form (values observed: `1/24/2025 12:26 PM`,
+`5/13/2024 9:09 AM`).
+
+Rendering `Last Saved` on the IC panel — and flagging when it predates the grant's
+most recent invoice — turns an invisible failure into a visible one, at zero
+scraping cost. Consistent with the publish-gate principle: make staleness
+observable rather than assuming freshness.

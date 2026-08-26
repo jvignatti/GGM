@@ -1555,6 +1555,20 @@ REGISTER_ENRICH_FIELDS = [
 DATED_FILE_RE = re.compile(r"^grants_data_(\d{4}-\d{2}-\d{2})\.json$")
 
 
+def document_key(s: str) -> str:
+    """Canonicalise a portal document number (grant/invoice/QTR) before ANY
+    comparison or join. The vendor emits DRE quarterly numbers without the
+    dash in some reports ("DREQTR1-2026-Chittenden-00003" instead of
+    "DRE-QTR1-2026-Chittenden-00003" -- see the "QTR Number Vendor Bug" note
+    in architecture.md). Apply this to BOTH sides of every comparison, or
+    those QTRs read as "new"/mismatched on every single run, forever.
+    Safe to call on grant numbers and every other identifier too -- it is a
+    no-op unless the string starts with the exact "DREQTR<digit>" pattern.
+    """
+    s = (s or "").strip()
+    return re.sub(r"^DREQTR(\d)", r"DRE-QTR\1", s, flags=re.I)
+
+
 def normalise_number(value):
     """Strip '$' and thousands-separator commas from a display-formatted number
     string and return a float. Blank/placeholder values become 0.0. A value
@@ -1676,7 +1690,12 @@ def find_register_row(grant_number: str, register_by_gn: dict):
     on amendment (e.g. Grant Summary's "...-GR1997" vs the register's
     "...-GR1997-1"). Returns (register_grant_number, register_row,
     recovered: bool) or (None, None, False) if nothing matches either way.
+
+    Both sides are run through document_key() before comparison -- see that
+    function's docstring; a document-number join must never compare a
+    DREQTR-mangled value against a normalised one.
     """
+    grant_number = document_key(grant_number)
     if grant_number in register_by_gn:
         return grant_number, register_by_gn[grant_number], False
     prefix = grant_number + "-"
@@ -1730,7 +1749,7 @@ def attach_contacts(grants: list[dict], app_status_rows: list[dict], register_ro
         }
 
     register_by_gn = {
-        str(r.get("Grant Number", "")).strip(): r
+        document_key(str(r.get("Grant Number", ""))): r
         for r in register_rows if str(r.get("Grant Number", "")).strip()
     }
 
@@ -1762,7 +1781,7 @@ def enrich_grants_from_register(grants: list[dict], register_rows: list[dict]) -
     Project Title / Org GUID from the register onto each grants[] row, using
     the same direct-then-recovered-via-register join as attach_contacts()."""
     register_by_gn = {
-        str(r.get("Grant Number", "")).strip(): r
+        document_key(str(r.get("Grant Number", ""))): r
         for r in register_rows if str(r.get("Grant Number", "")).strip()
     }
 
@@ -1782,6 +1801,325 @@ def enrich_grants_from_register(grants: list[dict], register_rows: list[dict]) -
 
     return {"grants_total": len(grants), "matched_direct": direct,
             "matched_via_register": recovered, "failed": failed}
+
+
+# ── grant.lifecycle / lifecycle_stats (from Status Report.csv) ────────────
+# Status Report.csv has NO explicit sequence column -- row order within a
+# grant IS the lifecycle sequence, so callers must group with
+# csv.DictReader's own row order preserved (Python dict/list insertion order
+# does this for free; never re-sort by any column).
+TERMINAL_STATUSES = {"Agreement Executed", "Application Denied", "Amendment Request Cancelled"}
+
+
+def compute_lifecycle(status_rows: list[dict]) -> dict[str, dict]:
+    """Group Status Report.csv rows by Application ID (== Grant Number),
+    preserving row order, into one lifecycle dict per grant:
+        stages: [{"status", "days"}, ...] in file order (every row, incl.
+                terminal statuses -- they really happened).
+        total_days: sum of `days` EXCLUDING rows whose status is in
+                TERMINAL_STATUSES (see module note -- a terminal status is
+                the grant's CURRENT status, so its day count is "time since",
+                not "time waiting", and including it inflates every metric).
+        current_status: the LAST row's status.
+        stage_count: len(stages).
+
+    Pure function -- does no I/O.
+    """
+    by_grant: dict[str, list[dict]] = {}
+    for row in status_rows:
+        gid = str(row.get("Application ID", "")).strip()
+        if not gid:
+            continue
+        by_grant.setdefault(gid, []).append(row)
+
+    lifecycle: dict[str, dict] = {}
+    for gid, rows in by_grant.items():
+        stages = []
+        total_days = 0
+        for row in rows:
+            status = str(row.get("Status", "")).strip()
+            days_raw = str(row.get("Days in Status", "")).strip()
+            try:
+                days = int(float(days_raw)) if days_raw else 0
+            except ValueError:
+                days = 0
+            stages.append({"status": status, "days": days})
+            if status not in TERMINAL_STATUSES:
+                total_days += days
+        lifecycle[gid] = {
+            "stages": stages,
+            "total_days": total_days,
+            "current_status": stages[-1]["status"] if stages else "",
+            "stage_count": len(stages),
+        }
+    return lifecycle
+
+
+def attach_lifecycle(grants: list[dict], lifecycle: dict[str, dict]) -> dict:
+    """Attach grants[i]['lifecycle'] by Grant Number == Application ID
+    (.strip()ed on both sides -- see INV-6). Application IDs in Status
+    Report.csv were confirmed (2026-08-26, 177 unique IDs across 2302 rows)
+    to be grant-level only (zero '-INV-'/'QTR' rows), matching Grant Number
+    directly with no amendment-suffix recovery needed."""
+    matched = 0
+    for g in grants:
+        gn = str(g.get("Grant Number", "")).strip()
+        if gn in lifecycle:
+            g["lifecycle"] = lifecycle[gn]
+            matched += 1
+    return {"grants_total": len(grants), "matched": matched, "unmatched": len(grants) - matched}
+
+
+def compute_lifecycle_stats(lifecycle: dict[str, dict]) -> dict:
+    """Top-level bottleneck aggregate across every grant's lifecycle:
+    total_waiting_days, grants (count), median_days_to_execution (median of
+    each grant's total_days across ALL grants), by_status (per-status
+    total/avg/max/n, terminal statuses excluded, only n>=10, sorted by total
+    descending), and groups (review/signatures/risk_assessment/other, per
+    the module brief's exact group definitions).
+
+    Pure function -- does no I/O.
+    """
+    totals_per_grant = [lc["total_days"] for lc in lifecycle.values()]
+    total_waiting_days = sum(totals_per_grant)
+
+    totals_per_grant_sorted = sorted(totals_per_grant)
+    n = len(totals_per_grant_sorted)
+    if n == 0:
+        median_days = 0
+    elif n % 2 == 1:
+        median_days = totals_per_grant_sorted[n // 2]
+    else:
+        median_days = (totals_per_grant_sorted[n // 2 - 1] + totals_per_grant_sorted[n // 2]) / 2
+
+    by_status_total: dict[str, float] = {}
+    by_status_n: dict[str, int] = {}
+    by_status_max: dict[str, float] = {}
+    groups = {"review": 0.0, "signatures": 0.0, "risk_assessment": 0.0, "other": 0.0}
+
+    for lc in lifecycle.values():
+        for stage in lc["stages"]:
+            status = stage["status"]
+            if status in TERMINAL_STATUSES:
+                continue
+            days = stage["days"]
+            by_status_total[status] = by_status_total.get(status, 0) + days
+            by_status_n[status] = by_status_n.get(status, 0) + 1
+            by_status_max[status] = max(by_status_max.get(status, 0), days)
+
+            if status in ("Application In Review", "Review Complete"):
+                groups["review"] += days
+            elif "Signature" in status:
+                groups["signatures"] += days
+            elif "Risk Assessment" in status:
+                groups["risk_assessment"] += days
+            else:
+                groups["other"] += days
+
+    by_status = [
+        {
+            "status": status,
+            "total": total,
+            "avg": total / by_status_n[status],
+            "max": by_status_max[status],
+            "n": by_status_n[status],
+        }
+        for status, total in by_status_total.items()
+        if by_status_n[status] >= 10
+    ]
+    by_status.sort(key=lambda r: r["total"], reverse=True)
+
+    return {
+        "total_waiting_days": total_waiting_days,
+        "grants": len(lifecycle),
+        "median_days_to_execution": median_days,
+        "by_status": by_status,
+        "groups": groups,
+    }
+
+
+# ── grant.submitters / grant.submitter_mismatch (from FR extract) ────────
+def _parse_submit_date(raw: str):
+    """Lenient MM/DD/YYYY parse (values carry trailing spaces). Returns a
+    datetime.date, or None if blank/unparseable -- never raises."""
+    s = (raw or "").strip()
+    if not s:
+        return None
+    try:
+        return datetime.strptime(s, "%m/%d/%Y").date()
+    except ValueError:
+        return None
+
+
+def compute_submitters(fr_rows: list[dict]) -> dict[str, list[dict]]:
+    """Group Financial Reimbursement rows by Parent Grant Number, then by
+    SubrecipientAO, into a per-grant list of {name, first, last, count}
+    sorted by `first` ascending. Blank names are skipped. SubmitDate is
+    parsed leniently (trailing spaces, MM/DD/YYYY); a row with an
+    unparseable/blank SubmitDate still counts toward `count` but cannot
+    move `first`/`last`.
+
+    Pure function -- does no I/O.
+    """
+    by_grant: dict[str, dict[str, dict]] = {}
+    for row in fr_rows:
+        grant_number = str(row.get("Parent Grant Number", "")).strip()
+        name = str(row.get("SubrecipientAO", "")).strip()
+        if not grant_number or not name:
+            continue
+        date = _parse_submit_date(row.get("SubmitDate", ""))
+
+        people = by_grant.setdefault(grant_number, {})
+        entry = people.setdefault(name, {"name": name, "first": None, "last": None, "count": 0})
+        entry["count"] += 1
+        if date is not None:
+            if entry["first"] is None or date < entry["first"]:
+                entry["first"] = date
+            if entry["last"] is None or date > entry["last"]:
+                entry["last"] = date
+
+    submitters: dict[str, list[dict]] = {}
+    for grant_number, people in by_grant.items():
+        rows = []
+        for entry in people.values():
+            rows.append({
+                "name": entry["name"],
+                "first": entry["first"].isoformat() if entry["first"] else None,
+                "last": entry["last"].isoformat() if entry["last"] else None,
+                "count": entry["count"],
+            })
+        rows.sort(key=lambda r: (r["first"] is None, r["first"]))
+        submitters[grant_number] = rows
+
+    return submitters
+
+
+def attach_submitters(grants: list[dict], submitters: dict[str, list[dict]]) -> dict:
+    """Attach grants[i]['submitters'] (join: Grant Number, .strip()ed, exact
+    match -- Parent Grant Number stays on the base grant number even for
+    amended grants, same as the invoices/qtrs join documented in
+    architecture.md's Data Join Keys table, so no amendment-suffix recovery
+    is needed here).
+
+    Also sets grants[i]['submitter_mismatch'] = True when the most recent
+    submitter (the entry whose `last` date is the max across the grant's
+    submitters) differs, case-insensitively and .strip()ed, from
+    contacts.financialOfficer.name -- this surfaces "the FO of record is not
+    the person doing the work". Only set (never set False) when there is
+    both a most-recent submitter AND a financial officer name to compare
+    against; grants with neither are left without the key entirely.
+    """
+    matched = 0
+    mismatches = 0
+    for g in grants:
+        gn = str(g.get("Grant Number", "")).strip()
+        rows = submitters.get(gn)
+        if not rows:
+            continue
+        g["submitters"] = rows
+        matched += 1
+
+        dated = [r for r in rows if r["last"]]
+        if not dated:
+            continue
+        most_recent = max(dated, key=lambda r: r["last"])
+        fo_name = str(g.get("contacts", {}).get("financialOfficer", {}).get("name", "")).strip()
+        if fo_name and most_recent["name"].strip().lower() != fo_name.lower():
+            g["submitter_mismatch"] = True
+            mismatches += 1
+
+    return {"grants_total": len(grants), "matched": matched, "submitter_mismatch": mismatches}
+
+
+# ── grant.awaiting_payment (from invoices + attached reimbursement) ──────
+# Fields are type-mapped -- reading the wrong one silently returns zero and
+# has already produced fabricated financial discrepancies three times in
+# this project (see the Stage D module docstring's incident list). EE/EDUC/
+# TRCC use the plain alias names; DRE uses the "lbl"-prefixed pair.
+PAYMENT_FIELD_BY_TYPE = {
+    "EDUC": "GrantPayment", "TRCC": "GrantPayment", "EE": "GrantPayment",
+    "DRE": "lblGrantPayment",
+}
+PC_SIG_FIELD_BY_TYPE = {
+    "EDUC": "PCSigDate", "TRCC": "PCSigDate", "EE": "PCSigDate",
+    "DRE": "lblPCSigDate",
+}
+
+
+def compute_awaiting_payment(invoices: list[dict]) -> dict[str, dict]:
+    """Sum the type-mapped payment field over each grant's invoices whose
+    Invoice Status is NOT 'Payment Processed' and which HAVE a PC signature
+    date (from the invoice's nested ['reimbursement'], attached by
+    attach_reimbursements() -- this MUST run first).
+
+    Grant type is read from the reimbursement row's own 'Grant Type' column
+    (falling back to the invoice's own 'Grant Type') to select the correct
+    alias pair -- never a single hardcoded alias across types.
+
+    An invoice with no 'reimbursement' (no matching FR row) or an
+    unrecognized grant type is skipped, not defaulted to zero -- there is no
+    basis to know whether it has a PC signature at all.
+
+    Pure function -- does no I/O. Returns {grant_number: {"amount", "invoice_count"}}
+    for grants with at least one qualifying invoice only (grants with none
+    are simply absent -- see attach_awaiting_payment).
+    """
+    by_grant: dict[str, dict] = {}
+    for inv in invoices:
+        status = str(inv.get("Invoice Status", "")).strip()
+        if status == "Payment Processed":
+            continue
+
+        reimb = inv.get("reimbursement")
+        if not reimb:
+            continue
+
+        grant_type = str(reimb.get("Grant Type") or inv.get("Grant Type") or "").strip().upper()
+        sig_field = PC_SIG_FIELD_BY_TYPE.get(grant_type)
+        payment_field = PAYMENT_FIELD_BY_TYPE.get(grant_type)
+        if not sig_field or not payment_field:
+            continue
+
+        sig_date = str(reimb.get(sig_field, "")).strip()
+        if not sig_date:
+            continue  # no PC signature yet -- not "past signature"
+
+        grant_number = str(inv.get("Parent Grant Number", "")).strip()
+        if not grant_number:
+            continue
+
+        amount = normalise_number(reimb.get(payment_field, ""))
+        if not isinstance(amount, (int, float)):
+            amount = 0.0
+
+        entry = by_grant.setdefault(grant_number, {"amount": 0.0, "invoice_count": 0})
+        entry["amount"] += amount
+        entry["invoice_count"] += 1
+
+    return by_grant
+
+
+def attach_awaiting_payment(grants: list[dict], awaiting: dict[str, dict]) -> dict:
+    """Attach grants[i]['awaiting_payment'] (join: Grant Number == Parent
+    Grant Number, .strip()ed). Omitted entirely for grants with no
+    qualifying invoice (see compute_awaiting_payment) -- never a fabricated
+    zero-valued entry."""
+    matched = 0
+    total_amount = 0.0
+    for g in grants:
+        gn = str(g.get("Grant Number", "")).strip()
+        entry = awaiting.get(gn)
+        if not entry:
+            continue
+        g["awaiting_payment"] = {
+            "amount": round(entry["amount"], 2),
+            "invoice_count": entry["invoice_count"],
+        }
+        matched += 1
+        total_amount += entry["amount"]
+
+    return {"grants_total": len(grants), "matched": matched,
+            "total_amount": round(total_amount, 2)}
 
 
 def merge_legacy(merged: dict) -> dict:
@@ -1955,16 +2293,24 @@ def run_stage_g(stage_results: dict) -> dict:
     supervisors = read_csv_rows(OUTPUT_DIR / "Supervisors Report.csv")
     app_status_rows = read_csv_rows(OUTPUT_DIR / "Application Status Report SHSO.csv")
     register_rows = read_csv_rows(OUTPUT_DIR / "grant_register.csv")
+    status_report_rows = read_csv_rows(OUTPUT_DIR / "Status Report.csv")
 
     grants = read_csv_rows(PROD_DIR / "Grant Summary.csv")
     indirect = read_csv_rows(PROD_DIR / "Indirect Cost.csv")
     invoices = read_csv_rows(PROD_DIR / "Grants_Invoices.csv")
     qtrs = read_csv_rows(PROD_DIR / "Grants_QTR.csv")
+    # QTR Number is this row's own document-number key -- normalise it here,
+    # at the source, so the vendor's dash-dropping bug doesn't make these
+    # rows read as "new"/mismatched forever (see document_key()).
+    for q in qtrs:
+        if "QTR Number" in q:
+            q["QTR Number"] = document_key(q["QTR Number"])
 
     fr_rows, fr_source, fr_fallback = load_fr_detail()
 
     print(f"[Stage G] loaded -- financial:{len(financial)} supervisors:{len(supervisors)} "
           f"app_status(raw):{len(app_status_rows)} register:{len(register_rows)} "
+          f"status_report:{len(status_report_rows)} "
           f"grants:{len(grants)} indirect:{len(indirect)} invoices:{len(invoices)} qtrs:{len(qtrs)} "
           f"fr_detail:{len(fr_rows)} (source={fr_source}, fallback_used={fr_fallback})")
 
@@ -1976,6 +2322,23 @@ def run_stage_g(stage_results: dict) -> dict:
 
     register_report = enrich_grants_from_register(grants, register_rows)
     print(f"[Stage G] register enrichment -> {register_report}")
+
+    lifecycle = compute_lifecycle(status_report_rows)
+    lifecycle_report = attach_lifecycle(grants, lifecycle)
+    print(f"[Stage G] lifecycle attach -> {lifecycle_report}")
+    lifecycle_stats = compute_lifecycle_stats(lifecycle)
+    print(f"[Stage G] lifecycle_stats -> total_waiting_days={lifecycle_stats['total_waiting_days']} "
+          f"grants={lifecycle_stats['grants']} "
+          f"median_days_to_execution={lifecycle_stats['median_days_to_execution']} "
+          f"groups={lifecycle_stats['groups']}")
+
+    submitters = compute_submitters(fr_rows)
+    submitters_report = attach_submitters(grants, submitters)
+    print(f"[Stage G] submitters attach -> {submitters_report}")
+
+    awaiting = compute_awaiting_payment(invoices)
+    awaiting_report = attach_awaiting_payment(grants, awaiting)
+    print(f"[Stage G] awaiting_payment attach -> {awaiting_report}")
 
     merged = {
         "grants": grants,
@@ -1989,6 +2352,7 @@ def run_stage_g(stage_results: dict) -> dict:
     print(f"[Stage G] legacy merge -> {legacy_report}")
 
     merged["generated"] = datetime.now(timezone.utc).isoformat()
+    merged["lifecycle_stats"] = lifecycle_stats
 
     publish_report = publish(merged, stage_results)
     print(f"[Stage G] publish -> {publish_report}")
@@ -2004,6 +2368,10 @@ def run_stage_g(stage_results: dict) -> dict:
         "fr_fallback_used": fr_fallback,
         "contacts": contacts_report,
         "register_enrichment": register_report,
+        "lifecycle": lifecycle_report,
+        "lifecycle_stats": lifecycle_stats,
+        "submitters": submitters_report,
+        "awaiting_payment": awaiting_report,
         "legacy": legacy_report,
         "publish": publish_report,
     }
