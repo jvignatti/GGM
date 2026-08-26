@@ -1653,3 +1653,65 @@ full 1133-invoice pass being run now is a one-time baseline, not a recurring cos
 **The AOT reports are dropped entirely** — verified fully redundant with the
 Application Status Report (identical 1127 invoice keys, identical 399 report keys,
 zero status disagreements).
+
+### D-13 · Zero expenditure is EXPECTED for AOT-internal orgs — and the key is the ORGANIZATION, not `LU`
+
+**User, 2026-08-25:** *"within VTrans they do send us invoices — we cannot pay
+ourselves, it takes another path."*
+
+**The reason is intra-agency payment, not a reporting preference.** SHSO sits
+inside the Agency of Transportation, so it cannot pay a VTrans-internal unit
+through the grant payment mechanism. Those invoices are still submitted and
+progress reports still filed, but payment routes elsewhere and never reaches the
+Financial Report ledger. A $0 expenditure figure is therefore correct and must
+never be flagged as missing data.
+
+This rationale — rather than "they use another system" — is what makes the list
+extensible: any VTrans-internal unit qualifies; any external grantee does not.
+
+**Verified — organizations that are entirely zero in the Financial Report:**
+
+| Organization | Rows | Total |
+|---|---|---|
+| `AOT Employee Grant Org` | 3 | **$0.00** |
+| `Agency of Transportation` | 1 | **$0.00** |
+
+⚠ **State agency does NOT imply exempt.** Other state bodies report normally, in
+seven figures:
+
+| Organization | Rows | Total |
+|---|---|---|
+| Department of Public Safety | 16 | $1,208,887.64 |
+| Vermont Department of Health | 7 | $969,190.99 |
+| **Department of Motor Vehicles** | 14 | **$44,373.46** |
+
+DMV is explicitly **not** exempt despite sitting under the AOT umbrella — it is a
+payable counterparty and reports real expenditure. Only the two units SHSO cannot
+pay are exempt.
+
+⚠ **Do NOT key this rule on the `LU` document-id prefix.** All four of those grants
+carry `LU` numbers, which makes `LU` look like the signal. It is not — other `LU`
+grants report real expenditure:
+
+| Grant | Total |
+|---|---|
+| `EE-2026-VTDMV-00017-LU0240` | $8,407.73 |
+| `EDUC-2025-VTDMV-00018-LU0234` | $5,900.95 |
+| `EDUC-2026-VTDMV-00021-LU0241` | $4,632.82 |
+| `DRE-2025-VTDMV-00010-LU0237` | $1,361.09 |
+
+`LU` totals **$44,373.46 across 12 non-zero rows**. Suppressing on the prefix would
+silently write all of it off as an expected zero.
+
+**Implementation:** maintain an explicit `NO_FINANCIAL_REPORTING` organization list
+(currently `AOT Employee Grant Org`, `Agency of Transportation`). For those grants:
+- render expenditure as *"reported externally"*, not `$0` or "missing"
+- exempt from utilisation / burn-rate signals
+- exempt from INV-12 and INV-13 reconciliation, which would otherwise flag them
+- still expect invoices and progress reports — absence of THOSE is a real finding
+
+**Distinguish from ordinary unspent EAs.** The other 26 zero rows are individual EA
+lines with no spend yet on normal grants (Montpelier, WindsorCSD, St. Johnsbury,
+Randolph…). Those are genuine zeros on reporting grantees and must stay visible —
+they are exactly the under-utilisation the dashboard exists to surface. Only the
+two organizations above are exempt.

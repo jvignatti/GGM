@@ -17,6 +17,17 @@ scraping of the portal's own report grids. This file implements:
            ~1700 documents on a run where nothing changed. See the big
            block below Stage C for why this MUST be a full-row diff and
            not a status-only diff.
+  Stage D: budget + indirect cost refresh — live scrape of every grant's
+           own landing page (from v3/data/grant_register.csv), harvesting
+           EVERY data-igx-alias/data-igx-saved pair plus the budget
+           section's own rendered row/column structure, then deriving
+           canonical budget fields (approved federal total, requested
+           federal total, match, program total, per-category
+           approved/requested amounts including indirect costs) through
+           an explicit, fully-commented per-grant-type table — never a
+           blind alias guess. See the big block above run_stage_d for the
+           three verified vendor schemas (EDUC/TRCC, EE, DRE) and the
+           three real incidents this exists to stop from recurring.
   Stage G: offline normalise -> merge -> publish. Reads the Stage A/B
            CSVs plus the production pipeline's CSVs (read-only) and
            old_gears_data.json, nests Financial Reimbursement detail
@@ -47,13 +58,13 @@ If a CDP endpoint is not reachable at http://127.0.0.1:9222, the script
 stops immediately and reports the failure. It never launches its own
 browser and never attempts a login flow.
 
-Stages D, E, F (invoices scrape, QTR reports scrape, Financial
-Reimbursement form scrape) are OUT OF SCOPE for this file. See the
-"STAGE D, E, F — not implemented yet" block near the bottom. Stage G
-(merge) and publish are IMPLEMENTED below — Stage G reads the CSVs
-those future stages would produce from wherever they already exist on
-disk today (v3/data, or the production pipeline's read-only CSVs) so
-the merge/publish/gating logic can be built and tested now.
+Invoices scrape, QTR reports scrape, and Financial Reimbursement form
+scrape remain OUT OF SCOPE for this file (no stage letter assigned yet
+— see the "not implemented yet" block near the bottom). Stage G (merge)
+and publish are IMPLEMENTED below — Stage G reads the CSVs those future
+stages would produce from wherever they already exist on disk today
+(v3/data, or the production pipeline's read-only CSVs) so the
+merge/publish/gating logic can be built and tested now.
 
 VERIFIED FACTS about the ReportBuilder reports (recorded here so nobody
 re-derives them by re-scraping and diffing):
@@ -1001,6 +1012,508 @@ def run_stage_c2(commit_snapshot: bool = False) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# STAGE D — budget + indirect cost refresh (live scrape of grant landing pages)
+# ═══════════════════════════════════════════════════════════════════════════
+# WHY THIS STAGE EXISTS, IN ONE SENTENCE: reading a vendor alias without
+# type-awareness never errors — it silently returns nothing or the wrong
+# number — and that has produced confidently-wrong financial figures THREE
+# separate times:
+#   1. All 48 EE grants returned an empty approved-federal-total because the
+#      budget block was hard-coded to EDUC/TRCC alias names (EE has no
+#      lblApvTotal at all).
+#   2. Reading lblFedTotal on a DRE grant gives the REQUESTED figure, not the
+#      approved one (lblFedTotalApr) -- "Apr" means Approved, NOT April.
+#   3. Reading GrantPayment on a DRE grant invented discrepancies where the
+#      vendor actually renders lblGrantPayment.
+# The fix is: never hardcode a single alias table across grant types, always
+# resolve through an explicit PER-TYPE table (built from real, live-verified
+# pages, see below), cross-check the value's own row label from the page's
+# rendered text wherever possible, and RAISE rather than substitute a
+# different figure when something expected is missing.
+#
+# VERIFIED FACTS (checked live over CDP, 2026-08-25, against these real
+# grants -- do NOT re-derive by re-scraping and diffing):
+#   - EDUC-2025-Milton-00001-GR1924 (EDUC) and TRCC-2025-VTRANS-00021-LU0239
+#     (TRCC) share one schema: a single budget section with column headers
+#     "Budget Category | Federal Requested Amount | Estimated Approved
+#     Amount". Approved federal total = lblApvTotal (row label "Total").
+#     Match-inclusive approved total = lblApvProgramTotal (row label
+#     "Total Program") -- note this is a DIFFERENT row from EE's
+#     same-named alias below; see the EE note.
+#   - EE-2025-Winhall-00002-GR1931 (EE): budgets are split into three
+#     program-area sections (OP/DUI/DD) plus Equipment, each rendered as
+#     its OWN <section> with NO repeated column header -- only one header
+#     row exists on the whole page ("Budget Category | Requested Amount |
+#     Estimated Approval Amount*") and it applies to every section that
+#     follows it in document order. EE has NO lblApvTotal alias at all.
+#     The federal-only approved total is lblApvProgramTotal (row label
+#     "Total (OP, DUI, DD & Equipment)"); the match-INCLUSIVE approved
+#     total is the differently-named lblApvProgramTotalMatch (row label
+#     "Total (OP, DUI, DD, Equipment & Match)"). Reading the wrong one of
+#     this pair is exactly incident #1 above.
+#   - DRE-2025-Chittenden-00002-GR1907 (DRE): only ~18 aliases, completely
+#     different names (lblFedSalaries/lblFedSalariesApr,
+#     lblFedSupplies/lblFedSuppliesApr, lblFedTravel_Training/
+#     lblFedTravelTicketing [sic, no relation to "ticketing" -- vendor
+#     name], lblFedEquipment/lblFedEquipmentApr,
+#     lblFedIndirectCosts/lblFedIndirectCostsApr, lblFedTotal/
+#     lblFedTotalApr). DRE DOES have a labelled budget section rendered
+#     with the exact same div-based row/column structure as EDUC/TRCC/EE
+#     (row label "Total" for lblFedTotal/lblFedTotalApr) -- an earlier
+#     "crude DOM walk" reportedly found no labelled section on this page,
+#     which is almost certainly because it searched for an HTML <table>
+#     element; NONE of the three grant types render their budget block as
+#     an actual <table> -- all three use Infragistics'
+#     div.repeatableBoxSeparator > div.form-element row/column layout
+#     (verified structurally identical across all three types today).
+#   - Only four grant-number prefixes exist in v3/data/grant_register.csv
+#     (177 rows, checked 2026-08-25): EDUC (80), EE (70), DRE (16), TRCC
+#     (11). Zero of any other prefix.
+#   - New tabs opened via `context.new_page()` on this portal's CDP session
+#     were observed to hang indefinitely on navigation (root-caused during
+#     this stage's development to a stuck prior tab poisoning Playwright's
+#     own connect_over_cdp() target auto-attach, not a portal issue per
+#     se) -- Stage D therefore reuses the SAME existing page Stage A/B
+#     already navigate in place, exactly like those stages already do,
+#     rather than opening a new tab per grant.
+#
+# THE VENDOR'S OWN RENDERED STRUCTURE (verified live, all three types):
+#   Each budget "row" is a <div class="col-sm-12 no-pad text-left"> whose
+#   child <div class="repeatableBoxSeparator"> contains one
+#   <div class="form-element"> per column, in document order:
+#     - a HEADER row: 2+ cells, all plain text (no data-igx-alias inside
+#       any cell) -- these are the column header strings.
+#     - a CATEGORY-LABEL row: exactly 1 non-empty cell, no aliases (e.g.
+#       "Personal Services" / "OP") -- pure visual grouping, carries no
+#       value.
+#     - a DATA row: cell[0] is the row's plain-text label (e.g. "Total",
+#       "Salaries and Benefits"); cells[1:] each wrap one aliased
+#       <input data-igx-alias=... data-igx-saved=...>, positionally
+#       aligned to the same-index column header.
+#   harvest_landing() walks every such row in document order, keeping a
+#   running "current column headers" state that updates on every header
+#   row and is applied to every data row until the next header row is
+#   seen -- this is what correctly threads EE's single header across its
+#   five following sections (OP/DUI/DD/Equipment/Totals) without needing
+#   per-<section> scoping.
+
+
+class BudgetFieldMissing(ValueError):
+    """Raised by derive_budget() when a required alias or label-matrix
+    entry is absent, blank, or under an unexpected row label. This is a
+    HARD, INTENTIONAL failure -- see the module-level incident list above.
+    Nothing in this file ever catches this to substitute a different
+    figure; callers (run_stage_d) catch it only to record a per-grant
+    failure and move on to the next grant."""
+
+
+def harvest_landing(html: str) -> dict:
+    """PURE function (no I/O) -- testable offline against a saved landing-
+    page HTML dump. Captures, for one grant landing page:
+
+      aliases: EVERY data-igx-alias -> data-igx-saved pair on the whole
+          page, raw and complete. Discard nothing -- this is the audit
+          trail that makes a vendor change visible rather than silent.
+          (A handful of aliases, e.g. checkbox controls like "chkMatch",
+          have data-igx-saved=None; that is preserved as-is.)
+
+      label_matrix: a list of {row_label, column_header, alias, value}
+          dicts, one per aliased cell found inside a budget-style row (see
+          the module docstring for the row/column structure). Built by
+          walking every div.repeatableBoxSeparator on the page in document
+          order and threading a running "current column headers" state
+          across header/category/data rows exactly as the vendor renders
+          them (see above) -- i.e. "walk up from an aliased element to the
+          enclosing row, read its column header and row label" from the
+          vendor's own text, not from alias names.
+
+      columns: the raw column header strings of the FIRST header row found
+          on the page (e.g. ["Budget Category", "Federal Requested
+          Amount", "Estimated Approved Amount"]). All three verified grant
+          types render exactly one header row per landing page (EE's
+          single header applies to five sections that follow it), so this
+          flat list is the representative header set for the whole page;
+          label_matrix entries reflect the *actual* running header at each
+          row regardless, so a page with more than one header row (should
+          one ever appear) is still handled correctly there even though
+          `columns` only surfaces the first.
+
+    Never raises on a page with no budget section at all (label_matrix and
+    columns then come back empty) -- derive_budget() is what turns a
+    missing/blank required field into a loud failure, so this parsing step
+    stays a pure, always-succeeding capture of whatever is actually there.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+
+    aliases: dict[str, Optional[str]] = {}
+    for el in soup.select("[data-igx-alias]"):
+        alias = el.get("data-igx-alias")
+        if alias:
+            aliases[alias] = el.get("data-igx-saved")
+
+    label_matrix: list[dict] = []
+    columns: list[str] = []
+    current_columns: list[str] = []
+
+    for row in soup.select("div.repeatableBoxSeparator"):
+        cells = row.find_all("div", class_="form-element", recursive=False)
+        if len(cells) < 2:
+            continue  # not a multi-column row -- nothing to align (e.g. a footnote)
+
+        cell_aliases: list[Optional[str]] = []
+        cell_alias_elems = []
+        cell_texts: list[str] = []
+        for c in cells:
+            alias_el = c.select_one("[data-igx-alias]")
+            cell_aliases.append(alias_el.get("data-igx-alias") if alias_el is not None else None)
+            cell_alias_elems.append(alias_el)
+            cell_texts.append(c.get_text(" ", strip=True))
+
+        has_alias = any(cell_aliases)
+        non_empty_texts = sum(1 for t in cell_texts if t)
+
+        if not has_alias and non_empty_texts >= 2:
+            # HEADER row: every cell is plain text, more than one populated.
+            current_columns = cell_texts
+            if not columns:
+                columns = cell_texts
+            continue
+
+        if not has_alias:
+            continue  # CATEGORY-LABEL row (e.g. "Personal Services") -- no value to record
+
+        row_label = cell_texts[0]
+        for i in range(1, len(cells)):
+            alias = cell_aliases[i]
+            if not alias:
+                continue
+            column_header = current_columns[i] if i < len(current_columns) else f"column_{i}"
+            label_matrix.append({
+                "row_label": row_label,
+                "column_header": column_header,
+                "alias": alias,
+                "value": cell_alias_elems[i].get("data-igx-saved"),
+            })
+
+    return {"aliases": aliases, "label_matrix": label_matrix, "columns": columns}
+
+
+def _resolve_total_field(harvest: dict, alias: str, expected_row_label: str,
+                          canonical_field: str, grant_type: str) -> tuple[float, str]:
+    """Resolve one canonical TOTAL field, preferring the label matrix (the
+    vendor's own rendered text) over the alias name alone.
+
+    Raises BudgetFieldMissing (never falls back to a different figure) if:
+      - the alias is entirely absent, or its saved value is blank, or
+      - the alias has no label_matrix entry at all (the page's row/column
+        structure didn't produce one -- the layout may have changed), or
+      - the label_matrix entry's row_label doesn't match `expected_row_label`
+        exactly (this is the direct fix for incident #1/#2 above: EE's
+        lblApvProgramTotal and lblApvProgramTotalMatch are easy to confuse,
+        and this check catches exactly that kind of drift).
+
+    Returns (numeric_value, provenance_string) where provenance is
+    "label:<column header text>" when the label-matrix cross-check passed.
+    """
+    aliases = harvest["aliases"]
+    if alias not in aliases or aliases[alias] in (None, ""):
+        raise BudgetFieldMissing(
+            f"[{grant_type}] {canonical_field}: alias {alias!r} is absent or blank on this "
+            f"landing page -- refusing to substitute a different figure (see the Stage D "
+            f"module docstring's incident list)."
+        )
+    raw_value = aliases[alias]
+
+    matches = [e for e in harvest["label_matrix"] if e["alias"] == alias]
+    if not matches:
+        raise BudgetFieldMissing(
+            f"[{grant_type}] {canonical_field}: alias {alias!r} has a value ({raw_value!r}) but "
+            f"no label-matrix entry was found for it -- the vendor's row/column layout for this "
+            f"grant type may have changed; refusing to trust the alias alone."
+        )
+    actual_label = matches[0]["row_label"].strip()
+    if actual_label != expected_row_label:
+        raise BudgetFieldMissing(
+            f"[{grant_type}] {canonical_field}: alias {alias!r} sits under row label "
+            f"{actual_label!r}, expected {expected_row_label!r} -- refusing to trust this figure. "
+            f"(Reading the right alias under the wrong row is exactly how a prior reconciliation "
+            f"check invented false discrepancies.)"
+        )
+    return normalise_number(raw_value), f"label:{matches[0]['column_header'].strip()}"
+
+
+# ── PER-GRANT-TYPE FIELD TABLES ────────────────────────────────────────────
+# One place, fully commented, each entry traceable to a real verified page
+# (see the module docstring above). canonical_field -> (alias, expected row
+# label) for totals; category_name -> (requested_alias, approved_alias) for
+# budget-line breakdowns (including indirect costs).
+
+EDUC_TRCC_TOTALS = {
+    "requested_federal_total": ("lblFedTotal", "Total"),
+    "approved_federal_total":  ("lblApvTotal", "Total"),
+    "requested_match_total":   ("lblMatchTotal", "Match"),
+    "match_total":             ("lblApvMatchTotal", "Match"),
+    "requested_program_total": ("lblProgramTotal", "Total Program"),
+    "approved_program_total":  ("lblApvProgramTotal", "Total Program"),
+}
+EDUC_TRCC_CATEGORIES = {
+    "salaries_and_benefits": ("lblFedSalaries", "monApvSalaries"),
+    "contract_services":     ("lblFedContract", "monApvContract"),
+    "supplies":              ("lblFedSupplies", "monApvFedSupplies1"),
+    "mileage_travel":        ("lblFedMileageTravel", "monApvFedMileageTravel"),
+    "equipment":             ("lblFedEquipment", "monApvEquipment"),
+    "other_operating":       ("lblFedOperatingExpense", "monApvOperatingExpense"),
+    "indirect_costs":        ("lblIndirectCostsTotal", "monApvIndirectCostsTotal"),
+}
+
+EE_AREAS = ["OP", "DUI", "DD"]
+
+
+def _build_ee_categories() -> dict:
+    fields = {}
+    for area in EE_AREAS:
+        low = area.lower()
+        fields[f"{low}_salaries_and_benefits"] = (f"lbl{area}Salaries", f"monApv{area}Salaries")
+        fields[f"{low}_mileage"] = (f"lbl{area}Mileage", f"monApv{area}Mileage")
+        fields[f"{low}_travel"] = (f"lbl{area}Travel", f"monApv{area}Travel")
+        fields[f"{low}_indirect_costs"] = (f"lblIndirectCostsTotal{area}", f"monApv{area}Indirect")
+    fields["equipment"] = ("lblEquipmentFinalTotal", "monApvEquipmentFinal")
+    return fields
+
+
+EE_CATEGORIES = _build_ee_categories()
+# ⚠ EE has NO lblApvTotal alias (incident #1). approved_federal_total MUST
+# come from lblApvProgramTotal, cross-checked against row label "Total (OP,
+# DUI, DD & Equipment)" -- NOT lblApvProgramTotalMatch (row label "Total
+# (OP, DUI, DD, Equipment & Match)"), which is match-inclusive.
+EE_TOTALS = {
+    "requested_federal_total": ("lblProgramTotal", "Total (OP, DUI, DD & Equipment)"),
+    "approved_federal_total":  ("lblApvProgramTotal", "Total (OP, DUI, DD & Equipment)"),
+    "match_total":             ("lblOPDUIMatch", "Match"),
+    "approved_program_total":  ("lblApvProgramTotalMatch", "Total (OP, DUI, DD, Equipment & Match)"),
+}
+
+# ⚠ "Apr" suffix = Approved, NOT April (incident #2). lblFedTotal is
+# REQUESTED; lblFedTotalApr is APPROVED.
+DRE_TOTALS = {
+    "requested_federal_total": ("lblFedTotal", "Total"),
+    "approved_federal_total":  ("lblFedTotalApr", "Total"),
+}
+DRE_CATEGORIES = {
+    "salaries_benefits_mileage": ("lblFedSalaries", "lblFedSalariesApr"),
+    "supplies":                  ("lblFedSupplies", "lblFedSuppliesApr"),
+    "travel_training":           ("lblFedTravel_Training", "lblFedTravelTraining"),
+    "equipment":                 ("lblFedEquipment", "lblFedEquipmentApr"),
+    "indirect_costs":            ("lblFedIndirectCosts", "lblFedIndirectCostsApr"),
+}
+# DRE has no match/program-total concept in its ~18 aliases (verified live)
+# -- DRE_TOTALS intentionally has no match_total/approved_program_total key;
+# derive_budget() simply never populates those fields for a DRE grant,
+# rather than fabricating a zero.
+
+GRANT_TYPE_TABLES = {
+    "EDUC": (EDUC_TRCC_TOTALS, EDUC_TRCC_CATEGORIES),
+    "TRCC": (EDUC_TRCC_TOTALS, EDUC_TRCC_CATEGORIES),
+    "EE":   (EE_TOTALS, EE_CATEGORIES),
+    "DRE":  (DRE_TOTALS, DRE_CATEGORIES),
+}
+
+GRANT_TYPE_RE = re.compile(r"^([A-Za-z]+)-")
+
+
+def classify_grant_type(grant_number: str) -> str:
+    """EDUC | TRCC | EE | DRE | UNKNOWN, from the Grant Number's prefix
+    alone (text before the first '-'). These are the only four prefixes
+    ever seen in v3/data/grant_register.csv (verified 2026-08-25: EDUC 80,
+    EE 70, DRE 16, TRCC 11, 177 total -- zero of any other prefix). A new,
+    unrecognized prefix returns "UNKNOWN" rather than guessing a table --
+    callers must treat that as a per-grant failure, not a silent skip."""
+    m = GRANT_TYPE_RE.match((grant_number or "").strip())
+    prefix = m.group(1).upper() if m else ""
+    return prefix if prefix in GRANT_TYPE_TABLES else "UNKNOWN"
+
+
+def derive_budget(harvest: dict, grant_type: str) -> dict:
+    """Produce canonical budget fields from one harvest_landing() result.
+
+    Returns a dict with whichever of requested_federal_total,
+    approved_federal_total, requested_match_total, match_total,
+    requested_program_total, approved_program_total this grant TYPE
+    actually exposes (see the per-type tables above -- DRE has neither
+    match field), a `categories` dict of {requested, approved} per budget
+    line (including indirect_costs), and a `source` dict recording exactly
+    where every field came from ("label:<column header>" for label-matrix-
+    verified totals, "alias:<name>" for category lines), so provenance is
+    inspectable rather than assumed.
+
+    Raises BudgetFieldMissing (never substitutes a different figure) if:
+      - `grant_type` isn't one of EDUC/TRCC/EE/DRE,
+      - any of this type's TOTAL fields fails _resolve_total_field's
+        alias/label/row-label checks, or
+      - a category alias is entirely ABSENT from `harvest["aliases"]`
+        (a genuine schema change). A category alias that IS present but
+        blank (DRE's Equipment/Travel & Training lines are legitimately
+        blank on grants with $0 in that category, verified live) is
+        treated as 0.0 via normalise_number, same as Stage G's financial
+        normalisation -- that is a real zero, not a missing field.
+    """
+    if grant_type not in GRANT_TYPE_TABLES:
+        raise BudgetFieldMissing(f"derive_budget: unrecognized grant_type {grant_type!r}")
+    totals_map, categories_map = GRANT_TYPE_TABLES[grant_type]
+
+    result: dict = {}
+    source: dict = {}
+
+    for field, (alias, expected_label) in totals_map.items():
+        value, prov = _resolve_total_field(harvest, alias, expected_label, field, grant_type)
+        result[field] = value
+        source[field] = prov
+
+    aliases = harvest["aliases"]
+    categories: dict = {}
+    cat_source: dict = {}
+    for cat_name, (req_alias, apv_alias) in categories_map.items():
+        entry = {}
+        entry_source = {}
+        for kind, alias in (("requested", req_alias), ("approved", apv_alias)):
+            if alias not in aliases:
+                raise BudgetFieldMissing(
+                    f"[{grant_type}] category {cat_name!r} ({kind}): alias {alias!r} is not "
+                    f"present at all on this landing page -- this grant type's schema may have "
+                    f"changed; refusing to silently omit it."
+                )
+            entry[kind] = normalise_number(aliases[alias])
+            entry_source[kind] = f"alias:{alias}"
+        categories[cat_name] = entry
+        cat_source[cat_name] = entry_source
+
+    result["categories"] = categories
+    source["categories"] = cat_source
+    result["source"] = source
+    return result
+
+
+async def run_stage_d(page: Page, grant_rows: list[dict]) -> list[dict]:
+    """For each grant in `grant_rows` (v3/data/grant_register.csv rows),
+    navigate its Landing Page, harvest, derive canonical budget fields, and
+    collect one record per grant. Writes v3/data/grant_budgets.csv (flat)
+    and v3/data/grant_budgets_raw.json (full harvest incl. all aliases).
+
+    Uses page.goto(...) + a short settle (NAV_PAUSE) -- explicitly NOT
+    page.wait_for_load_state("networkidle"): DocumentForm-family pages
+    (which landing pages are part of) hold background connections open and
+    never reach networkidle (a 30s timeout was hit doing exactly this
+    during development). The default goto() wait_until="load" plus a
+    settle sleep is what Stage A/B already rely on and is what this stage
+    uses too.
+
+    Reuses the SAME existing page Stage A/B already navigate in place
+    (passed in as `page`) rather than opening a new tab -- see the module
+    docstring's note on new tabs hanging on this portal's CDP session.
+
+    One grant's failure (BudgetFieldMissing, an unrecognized grant-number
+    prefix, a missing Landing Page, or a navigation error) is recorded and
+    the run continues with the next grant -- a single vendor-layout
+    surprise on one grant must not block refreshing the other ~176.
+    """
+    results: list[dict] = []
+    failures: list[dict] = []
+
+    for row in grant_rows:
+        grant_number = row.get("Grant Number", "").strip()
+        landing_page = row.get("Landing Page", "").strip()
+        doc_guid = row.get("Document GUID", "").strip()
+
+        if not landing_page:
+            print(f"[Stage D] {grant_number}: SKIPPED -- no Landing Page in grant_register.csv")
+            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid,
+                              "error": "no Landing Page in grant_register.csv"})
+            continue
+
+        grant_type = classify_grant_type(grant_number)
+        if grant_type == "UNKNOWN":
+            print(f"[Stage D] {grant_number}: SKIPPED -- unrecognized grant-number prefix")
+            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid,
+                              "error": "unrecognized grant-number prefix (not EDUC/TRCC/EE/DRE)"})
+            continue
+
+        try:
+            print(f"[Stage D] {grant_number} ({grant_type}) -> {landing_page}")
+            await page.goto(landing_page, timeout=PAGE_TIMEOUT)
+            await asyncio.sleep(NAV_PAUSE)
+            html = await page.content()
+            harvest = harvest_landing(html)
+            derived = derive_budget(harvest, grant_type)
+        except Exception as exc:
+            print(f"[Stage D] {grant_number} FAILED: {exc}")
+            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid, "error": str(exc)})
+            continue
+
+        results.append({
+            "Grant Number": grant_number,
+            "Document GUID": doc_guid,
+            "grant_type": grant_type,
+            "derived": derived,
+            "harvest": harvest,
+        })
+
+    print(f"[Stage D] {len(results)}/{len(grant_rows)} grant(s) refreshed, {len(failures)} failure(s)")
+    if failures:
+        print(f"[Stage D] failures: {failures}")
+
+    write_stage_d_outputs(results, failures)
+    return results
+
+
+def write_stage_d_outputs(results: list[dict], failures: list[dict]) -> tuple[Path, Path]:
+    """Write v3/data/grant_budgets.csv (flat, one row per grant: canonical
+    total fields as columns, `categories` and `source` JSON-encoded since
+    the per-category breakdown's shape varies by grant type and can't be
+    flattened into fixed CSV columns without inventing a mostly-blank
+    superset schema) and v3/data/grant_budgets_raw.json (full harvest,
+    including every raw alias, plus the failures list, for audit)."""
+    flat_rows: list[dict] = []
+    for r in results:
+        flat = {
+            "Grant Number": r["Grant Number"],
+            "Document GUID": r["Document GUID"],
+            "grant_type": r["grant_type"],
+        }
+        for k, v in r["derived"].items():
+            if k in ("categories", "source"):
+                continue
+            flat[k] = v
+        flat["categories"] = json.dumps(r["derived"].get("categories", {}))
+        flat["source"] = json.dumps(r["derived"].get("source", {}))
+        flat_rows.append(flat)
+
+    csv_path = write_csv("grant_budgets", flat_rows)
+    print(f"[Stage D] wrote {len(flat_rows)} row(s) -> {csv_path}")
+
+    raw_path = OUTPUT_DIR / "grant_budgets_raw.json"
+    raw_payload = {
+        "generated": datetime.now(timezone.utc).isoformat(),
+        "grants": [
+            {
+                "Grant Number": r["Grant Number"],
+                "Document GUID": r["Document GUID"],
+                "grant_type": r["grant_type"],
+                "derived": r["derived"],
+                "harvest": r["harvest"],
+            }
+            for r in results
+        ],
+        "failures": failures,
+    }
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    with raw_path.open("w", encoding="utf-8") as f:
+        json.dump(raw_payload, f, indent=2, default=str)
+    print(f"[Stage D] wrote raw harvest -> {raw_path}")
+
+    return csv_path, raw_path
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # A portal scrape may be running concurrently in the production folder while
@@ -1505,7 +2018,8 @@ async def run_pipeline(
     prior_register_override: Optional[str],
     commit_snapshot: bool = False,
 ) -> None:
-    """Run the requested stages, in order: A, then B, then C, then C2 (2).
+    """Run the requested stages, in order: A, then B, then C, then C2 (2),
+    then D, then G.
 
     Stage C needs a "prior" register to diff against. If Stage B runs in
     this same pass, this preserves whatever grant_register.csv already
@@ -1513,6 +2027,11 @@ async def run_pipeline(
     (unless the caller explicitly overrides the prior path via
     --prior-register). If Stage B does NOT run this pass, Stage C reads
     the existing grant_register.csv as this run's "new" register.
+
+    Stage D needs the grant list (Grant Number / Landing Page / Document
+    GUID per row). It reuses `register_rows` if Stage B ran this same
+    pass; otherwise it reads the existing grant_register.csv from disk,
+    same fallback pattern as Stage C.
     """
     register_csv_path = OUTPUT_DIR / "grant_register.csv"
     prior_backup_path = OUTPUT_DIR / "grant_register.prior.csv"
@@ -1561,6 +2080,22 @@ async def run_pipeline(
     if "2" in stages:
         run_stage_c2(commit_snapshot=commit_snapshot)
 
+    if "d" in stages:
+        if register_rows is None:
+            if not register_csv_path.exists():
+                print("[Stage D] no grant_register.csv found and Stage B did not run "
+                      "this pass -- skipping Stage D")
+            else:
+                with register_csv_path.open("r", newline="", encoding="utf-8") as f:
+                    register_rows = list(csv.DictReader(f))
+                print(f"[Stage D] Stage B not run this pass; using existing "
+                      f"{register_csv_path} ({len(register_rows)} row(s)) as the grant list")
+
+        if register_rows is not None:
+            d_results = await run_stage_d(page, register_rows)
+            expected = sum(1 for r in register_rows if r.get("Landing Page", "").strip())
+            stage_ok["d"] = len(d_results) == expected
+
     if "g" in stages:
         run_stage_g(stage_ok)
 
@@ -1592,21 +2127,23 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(
         description="v3 pipeline: Stage A (ReportBuilder reports), Stage B (grant register), "
-                     "Stage C (change detection), Stage G (normalise/merge/publish, offline)"
+                     "Stage C (change detection), Stage C2 (change-feed detector), Stage D "
+                     "(budget + indirect cost refresh), Stage G (normalise/merge/publish, offline)"
     )
     parser.add_argument(
         "--cdp",
         action="store_true",
         help=f"Attach to an already-logged-in browser over CDP at {CDP_URL}. Required for any "
-             f"stage combination that includes a or b; ignored (not required) for c/g-only runs, "
-             f"which never touch a browser.",
+             f"stage combination that includes a, b, or d; ignored (not required) for c/2/g-only "
+             f"runs, which never touch a browser.",
     )
     parser.add_argument(
         "--stages",
         default="abc",
-        help="Which stages to run this pass, any combination of a/b/c/2/g, e.g. 'ab', 'c', '2', "
-             "or 'g' (default: abc). '2' is the Stage C2 change-feed detector. A stage combination "
-             "made up of only c/2/g is fully offline and does not require --cdp.",
+        help="Which stages to run this pass, any combination of a/b/c/2/d/g, e.g. 'ab', 'c', '2', "
+             "'d', or 'g' (default: abc). '2' is the Stage C2 change-feed detector; 'd' is the "
+             "Stage D budget/indirect-cost refresh. A stage combination made up of only c/2/g is "
+             "fully offline and does not require --cdp.",
     )
     parser.add_argument(
         "--prior-register",
@@ -1626,11 +2163,11 @@ def main() -> None:
     args = parser.parse_args()
 
     stages = args.stages.strip().lower()
-    if not stages or set(stages) - {"a", "b", "c", "2", "g"}:
-        print(f"ERROR: --stages must be a combination of a/b/c/2/g only (got {args.stages!r})")
+    if not stages or set(stages) - {"a", "b", "c", "2", "d", "g"}:
+        print(f"ERROR: --stages must be a combination of a/b/c/2/d/g only (got {args.stages!r})")
         sys.exit(1)
 
-    needs_browser = bool(set(stages) & {"a", "b"})
+    needs_browser = bool(set(stages) & {"a", "b", "d"})
 
     if not needs_browser:
         # c/2/g only -- purely offline stages. No browser, no CDP, ever (this is a
@@ -1690,30 +2227,33 @@ def run_offline_stages(
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# STAGE D, E, F — not implemented yet
+# NOT IMPLEMENTED YET — invoices / QTR / Financial Reimbursement scrapes
 # ═══════════════════════════════════════════════════════════════════════════
-# Stage D: Invoices scrape (portal live-scrape of individual invoice forms;
-#          today Grants_Invoices.csv is produced by the separate production
-#          pipeline and read by Stage G as-is).
-# Stage E: QTR reports scrape (same story as D, for Grants_QTR.csv).
-# Stage F: Financial Reimbursement (FR) form scrape (same story as D, for
-#          Financial_Reimbursement_Detail.csv -- Stage G already nests
-#          whatever is on disk today via attach_reimbursements()).
+# Stage D is now IMPLEMENTED above (budget + indirect cost refresh, live
+# scrape of each grant's own landing page). These three remain out of scope
+# and have NOT been assigned a stage letter yet:
+#   - Invoices scrape (portal live-scrape of individual invoice forms; today
+#     Grants_Invoices.csv is produced by the separate production pipeline
+#     and read by Stage G as-is).
+#   - QTR reports scrape (same story, for Grants_QTR.csv).
+#   - Financial Reimbursement (FR) form scrape (same story, for
+#     Financial_Reimbursement_Detail.csv -- Stage G already nests whatever
+#     is on disk today via attach_reimbursements()).
 #
 # Stage G (merge) and its publish step are IMPLEMENTED above
-# (run_stage_g / publish) — they consume the CSVs that D/E/F would produce
-# from wherever those CSVs already live on disk (v3/data, or the production
-# pipeline's read-only output), so merge/enrichment/gating didn't have to
-# wait on D/E/F being built.
+# (run_stage_g / publish) — they consume the CSVs these future stages would
+# produce from wherever those CSVs already live on disk (v3/data, or the
+# production pipeline's read-only output), so merge/enrichment/gating
+# didn't have to wait on them being built.
 #
 # def scrape_invoices(page) -> list[dict]:
-#     raise NotImplementedError("STAGE D — not implemented yet")
+#     raise NotImplementedError("not implemented yet")
 #
 # def scrape_qtr_reports(page) -> list[dict]:
-#     raise NotImplementedError("STAGE E — not implemented yet")
+#     raise NotImplementedError("not implemented yet")
 #
 # def scrape_fr_forms(page) -> list[dict]:
-#     raise NotImplementedError("STAGE F — not implemented yet")
+#     raise NotImplementedError("not implemented yet")
 
 
 if __name__ == "__main__":

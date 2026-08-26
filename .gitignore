@@ -4,6 +4,16 @@
 grants_data*.json
 old_gears_data*.json
 grants_enriched*.json
+# Any generated JSON under a data/ folder holds real grant financials.
+# grants_data*.json alone was too narrow -- grant_budgets_raw.json and
+# register/change artefacts carry dollar figures and document GUIDs too.
+v3/data/*.json
+v3/data/*.csv
+*_raw.json
+grant_budgets*
+grant_register*
+status_snapshot*
+change_plan*
 data-manifest.json
 *.xlsx
 *.csv
