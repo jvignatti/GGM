@@ -6,10 +6,11 @@ Status legend: 🔨 in progress · 🔲 not started · ✅ done
 
 | Stage | What it does | Concurrency | Status |
 |---|---|---|---|
-| **A** | Report grids (7 ReportBuilder + 1 CustomSearch) | **serial — vendor constraint** | 🔨 |
-| **B** | Register (CustomSearch grid) → grant list + GUIDs | serial | 🔲 |
-| **C** | Register diff → detect new / renamed / status-changed | offline | 🔲 |
-| **D** | Budget + IC refresh — **only for grants C flagged** | `CONCURRENCY` | 🔲 |
+| **A** | Report grids — Excel replaced, parity-verified | **serial — vendor constraint** | ✅ |
+| **B** | Register (CustomSearch grid) → grant list + GUIDs | serial | ✅ |
+| **C** | Register diff → GUID rename = amendment *(secondary)* | offline | ✅ |
+| **C2** | **Application Status Report diff — the change feed (primary)** | offline | ✅ |
+| **D** | Budget + IC refresh — only for flagged grants | `CONCURRENCY` | 🔲 |
 | **E** | Invoices + QTRs from landing pages | `CONCURRENCY` | 🔲 |
 | **F** | FR forms, incremental | `CONCURRENCY` | 🔲 |
 | **G** | Normalise → merge → publish (gated) | offline | ✅ |
@@ -39,7 +40,7 @@ Config targets: `PAGE_TIMEOUT = 25_000` · `NAV_PAUSE = 3.0` · `CONCURRENCY = 5
 
 ---
 
-## Stage A — Report grids  🔨
+## Stage A — Report grids  ✅
 
 Replaces the 8 Excel exports. No downloads, no `.xlsx` on the read path.
 
@@ -56,7 +57,7 @@ Verified shapes: SHSO Financial **274 rows**; Application Status **1703 rows, 14
 
 ---
 
-## Stage B — Register  🔲
+## Stage B — Register  ✅
 
 Scrape the CustomSearch grid into the **join spine**. Replaces the hand-maintained
 `list_to_work*.xlsx` and the manual `-1` amendment edit entirely.
@@ -78,7 +79,7 @@ those are the operator's recent documents, capped at 25, and pollute the registe
 
 ---
 
-## Stage C — Change detection  🔲
+## Stage C — Change detection  ✅
 
 Diff this run's register against the previous one, **keyed on `Document GUID`**.
 
@@ -161,7 +162,7 @@ moved, and is not reconstructable from any number on the form (D-4).
 
 ---
 
-## Stage G — Normalise → merge → publish  🔲
+## Stage G — Normalise → merge → publish  ✅
 
 1. **Normalise per grant type.** FR data already normalises itself into `Norm_*`
    (100% across all four types, F-47). The gap is the *grants* layer (F-26).
