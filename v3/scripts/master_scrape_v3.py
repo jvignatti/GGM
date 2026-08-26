@@ -1794,6 +1794,17 @@ def enrich_grants_from_register(grants: list[dict], register_rows: list[dict]) -
             continue
         for field in REGISTER_ENRICH_FIELDS:
             g[field] = reg_row.get(field, "")
+
+        # The grant number MUTATES on amendment (GR1997 -> GR1997-1), and
+        # Grant Summary.csv predates the FY26 amendments, so those seven grants
+        # sit here under their PRE-amendment name and no suffix-based amendment
+        # test can see them. Record the register's current name instead of
+        # rewriting Grant Number -- invoices and QTRs join on the old
+        # Parent Grant Number, so rewriting it would silently empty those panels.
+        reg_name = str(reg_row.get("Grant Number", "")).strip()
+        if reg_name and reg_name != gn and AMENDMENT_RE.search(reg_name):
+            g["amended_number"] = reg_name
+
         if was_recovered:
             recovered += 1
         else:

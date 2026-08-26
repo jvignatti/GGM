@@ -1222,7 +1222,7 @@ function renderTable() {
     tr.onclick = () => showDetail(gn);
     tr.innerHTML = `
       <td><div class="cell-grant"><div class="grant-num">${esc(gn)}</div><div class="grant-short">${esc(short)}</div></div></td>
-      <td><span class="badge badge-${esc(str(row["Grant Type"]))}">${esc(str(row["Grant Type"])||"—")}</span>${row["legacy"] ? ` <span class="badge badge-legacy">Legacy</span>` : ""}${isAmendment(str(row["Grant Number"])) ? ` <span class="badge badge-amendment">${amendmentLabel(str(row["Grant Number"]))}</span>` : ""}</td>
+      <td><span class="badge badge-${esc(str(row["Grant Type"]))}">${esc(str(row["Grant Type"])||"—")}</span>${row["legacy"] ? ` <span class="badge badge-legacy">Legacy</span>` : ""}${isAmendment(str(row["Grant Number"]), row) ? ` <span class="badge badge-amendment">${amendmentLabel(str(row["Grant Number"]), row)}</span>` : ""}</td>
       <td><span class="badge badge-year">FY${fy||"—"}</span></td>
       <td><div class="org-name" title="${esc(str(row['Organization']))}"><a onclick="event.stopPropagation();showGI(this.dataset.org)" data-org="${esc(str(row['Organization']))}" style="color:var(--accent);cursor:pointer;text-decoration:none;font-weight:600" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">${esc(str(row["Organization"])||"—")}</a></div></td>
       <td><div class="proj-title" title="${esc(str(row["Project Title"]))}">${esc(str(row["Project Title"])||"—")}</div></td>
@@ -1338,7 +1338,7 @@ function showDetail(gn, sourceList) {
           <span class="badge badge-${esc(str(grant["Grant Type"]))}">${esc(str(grant["Grant Type"])||"—")}</span>
           <span class="badge badge-year">FY${fy}</span>
           ${grant["legacy"] ? `<span class="badge badge-legacy">Legacy</span>` : ""}
-          ${isAmendment(gn) ? `<span class="badge badge-amendment">${amendmentLabel(gn)}</span>` : ""}
+          ${isAmendment(gn, grant) ? `<span class="badge badge-amendment">${amendmentLabel(gn, grant)}</span>` : ""}
           <span class="signal signal-${sig.level}">${sig.label}</span>
         </div>
       </div>
@@ -1793,12 +1793,19 @@ function isSupplemental(invNum) {
   return str(invNum).split("-").some(s => s.toLowerCase() === "ext");
 }
 
-function isAmendment(gn) {
+// A grant number mutates when it is amended, and Grant Summary.csv predates the
+// FY2026 amendments -- so those seven grants appear under their PRE-amendment
+// name and the suffix test alone cannot see them. Stage G records the register's
+// current name as `amended_number`; check that too.
+// Old GEARS used -A1/-A2, new GEARS a bare -1. Both are real amendments.
+function isAmendment(gn, row) {
+  if (row && str(row.amended_number).trim()) return true;
   return /-(?:A\d+|\d+)$/.test(str(gn));
 }
 
-function amendmentLabel(gn) {
-  const m = str(gn).match(/-A?(\d+)$/);
+function amendmentLabel(gn, row) {
+  const src = (row && str(row.amended_number).trim()) || str(gn);
+  const m = src.match(/-A?(\d+)$/);
   return m ? "Amendment " + m[1] : null;
 }
 
