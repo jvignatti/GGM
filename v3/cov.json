@@ -1,0 +1,1410 @@
+{
+ "grants": {
+  "total_bytes": 1229430,
+  "n": 596,
+  "keys": [
+   {
+    "key": "lifecycle",
+    "bytes": 107736,
+    "rows": 107,
+    "nonnull": 107,
+    "used": true
+   },
+   {
+    "key": "Landing Page URL",
+    "bytes": 57168,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Grant Agreement URL",
+    "bytes": 49914,
+    "rows": 596,
+    "nonnull": 536,
+    "used": true
+   },
+   {
+    "key": "contacts",
+    "bytes": 40608,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Project Details URL",
+    "bytes": 37980,
+    "rows": 596,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Indirect Costs URL",
+    "bytes": 37384,
+    "rows": 596,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Scoring Sheet URL",
+    "bytes": 36788,
+    "rows": 596,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Document Name",
+    "bytes": 30910,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Grant Number",
+    "bytes": 30314,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Project Title",
+    "bytes": 29115,
+    "rows": 596,
+    "nonnull": 537,
+    "used": true
+   },
+   {
+    "key": "Scrape Timestamp",
+    "bytes": 25628,
+    "rows": 596,
+    "nonnull": 596,
+    "used": false
+   },
+   {
+    "key": "Authorizing Official",
+    "bytes": 24635,
+    "rows": 596,
+    "nonnull": 591,
+    "used": true
+   },
+   {
+    "key": "Financial Officer",
+    "bytes": 22921,
+    "rows": 596,
+    "nonnull": 591,
+    "used": true
+   },
+   {
+    "key": "Project Director",
+    "bytes": 22178,
+    "rows": 596,
+    "nonnull": 591,
+    "used": true
+   },
+   {
+    "key": "Your Role",
+    "bytes": 21700,
+    "rows": 596,
+    "nonnull": 482,
+    "used": false
+   },
+   {
+    "key": "Apv Program Total",
+    "bytes": 20571,
+    "rows": 596,
+    "nonnull": 555,
+    "used": true
+   },
+   {
+    "key": "Other Operating Detail",
+    "bytes": 20022,
+    "rows": 596,
+    "nonnull": 6,
+    "used": false
+   },
+   {
+    "key": "Status",
+    "bytes": 19145,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Organization",
+    "bytes": 18916,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Program Total",
+    "bytes": 18197,
+    "rows": 596,
+    "nonnull": 555,
+    "used": false
+   },
+   {
+    "key": "Federal UEI Number",
+    "bytes": 18136,
+    "rows": 596,
+    "nonnull": 220,
+    "used": false
+   },
+   {
+    "key": "Landing Page",
+    "bytes": 17670,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Apv Travel & Training",
+    "bytes": 17344,
+    "rows": 596,
+    "nonnull": 6,
+    "used": false
+   },
+   {
+    "key": "Fed Travel & Training",
+    "bytes": 17295,
+    "rows": 596,
+    "nonnull": 1,
+    "used": false
+   },
+   {
+    "key": "Fed Total Operating",
+    "bytes": 16624,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Total Operating",
+    "bytes": 16619,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Fed Other Operating",
+    "bytes": 16505,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Other Operating",
+    "bytes": 16499,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Fed Total Personal",
+    "bytes": 16056,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Total Personal",
+    "bytes": 16049,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Indirect Costs",
+    "bytes": 15977,
+    "rows": 596,
+    "nonnull": 61,
+    "used": true
+   },
+   {
+    "key": "Apv Mileage/Travel",
+    "bytes": 15976,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Fed Mileage/Travel",
+    "bytes": 15970,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Fed Indirect Costs",
+    "bytes": 15906,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Total",
+    "bytes": 15422,
+    "rows": 596,
+    "nonnull": 518,
+    "used": true
+   },
+   {
+    "key": "Supplies Detail",
+    "bytes": 14688,
+    "rows": 596,
+    "nonnull": 5,
+    "used": false
+   },
+   {
+    "key": "Period Start",
+    "bytes": 14460,
+    "rows": 482,
+    "nonnull": 482,
+    "used": false
+   },
+   {
+    "key": "Equipment Detail",
+    "bytes": 14444,
+    "rows": 596,
+    "nonnull": 3,
+    "used": false
+   },
+   {
+    "key": "Contract Detail",
+    "bytes": 14217,
+    "rows": 596,
+    "nonnull": 6,
+    "used": false
+   },
+   {
+    "key": "Apv Match Total",
+    "bytes": 14163,
+    "rows": 596,
+    "nonnull": 55,
+    "used": true
+   },
+   {
+    "key": "Travel Detail",
+    "bytes": 14158,
+    "rows": 596,
+    "nonnull": 6,
+    "used": false
+   },
+   {
+    "key": "Salaries Detail",
+    "bytes": 13978,
+    "rows": 596,
+    "nonnull": 6,
+    "used": false
+   },
+   {
+    "key": "Period End",
+    "bytes": 13496,
+    "rows": 482,
+    "nonnull": 482,
+    "used": false
+   },
+   {
+    "key": "Fed Equipment",
+    "bytes": 12956,
+    "rows": 596,
+    "nonnull": 66,
+    "used": false
+   },
+   {
+    "key": "Apv Equipment",
+    "bytes": 12867,
+    "rows": 596,
+    "nonnull": 54,
+    "used": false
+   },
+   {
+    "key": "Apv Salaries",
+    "bytes": 12519,
+    "rows": 596,
+    "nonnull": 66,
+    "used": false
+   },
+   {
+    "key": "Fed Salaries",
+    "bytes": 12515,
+    "rows": 596,
+    "nonnull": 66,
+    "used": false
+   },
+   {
+    "key": "Apv Supplies",
+    "bytes": 12447,
+    "rows": 596,
+    "nonnull": 63,
+    "used": false
+   },
+   {
+    "key": "Fed Supplies",
+    "bytes": 12429,
+    "rows": 596,
+    "nonnull": 66,
+    "used": false
+   },
+   {
+    "key": "Grant Type",
+    "bytes": 12418,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Fed Contract",
+    "bytes": 12329,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Apv Contract",
+    "bytes": 12301,
+    "rows": 596,
+    "nonnull": 51,
+    "used": false
+   },
+   {
+    "key": "Sub Code",
+    "bytes": 11920,
+    "rows": 596,
+    "nonnull": 596,
+    "used": true
+   },
+   {
+    "key": "Match Total",
+    "bytes": 11839,
+    "rows": 596,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "submitters",
+    "bytes": 11428,
+    "rows": 102,
+    "nonnull": 102,
+    "used": true
+   },
+   {
+    "key": "Fed Total",
+    "bytes": 10822,
+    "rows": 596,
+    "nonnull": 66,
+    "used": false
+   },
+   {
+    "key": "Due Date",
+    "bytes": 9536,
+    "rows": 596,
+    "nonnull": 0,
+    "used": false
+   },
+   {
+    "key": "legacy",
+    "bytes": 7712,
+    "rows": 482,
+    "nonnull": 482,
+    "used": true
+   },
+   {
+    "key": "Document GUID",
+    "bytes": 6498,
+    "rows": 114,
+    "nonnull": 114,
+    "used": false
+   },
+   {
+    "key": "Org GUID",
+    "bytes": 5928,
+    "rows": 114,
+    "nonnull": 114,
+    "used": false
+   },
+   {
+    "key": "Status Date",
+    "bytes": 4482,
+    "rows": 114,
+    "nonnull": 114,
+    "used": false
+   },
+   {
+    "key": "submitter_mismatch",
+    "bytes": 2212,
+    "rows": 79,
+    "nonnull": 79,
+    "used": true
+   },
+   {
+    "key": "awaiting_payment",
+    "bytes": 419,
+    "rows": 7,
+    "nonnull": 7,
+    "used": false
+   },
+   {
+    "key": "amended_number",
+    "bytes": 371,
+    "rows": 7,
+    "nonnull": 7,
+    "used": true
+   }
+  ]
+ },
+ "indirect": {
+  "total_bytes": 141578,
+  "n": 114,
+  "keys": [
+   {
+    "key": "Indirect Costs URL",
+    "bytes": 20397,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Grant Number",
+    "bytes": 5691,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Total Estimated Cost (MTDC)",
+    "bytes": 4570,
+    "rows": 114,
+    "nonnull": 55,
+    "used": false
+   },
+   {
+    "key": "Sum Indirect Cost Base",
+    "bytes": 4115,
+    "rows": 114,
+    "nonnull": 90,
+    "used": true
+   },
+   {
+    "key": "Last Saved",
+    "bytes": 4024,
+    "rows": 114,
+    "nonnull": 114,
+    "used": false
+   },
+   {
+    "key": "Total Indirect Costs",
+    "bytes": 3965,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Indirect \u2013 Other Operating",
+    "bytes": 3923,
+    "rows": 114,
+    "nonnull": 7,
+    "used": true
+   },
+   {
+    "key": "ICR Charged on Grant",
+    "bytes": 3693,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "Other Operating Cost",
+    "bytes": 3605,
+    "rows": 114,
+    "nonnull": 55,
+    "used": true
+   },
+   {
+    "key": "EE Equipment Total",
+    "bytes": 3357,
+    "rows": 114,
+    "nonnull": 46,
+    "used": true
+   },
+   {
+    "key": "Indirect \u2013 Salaries",
+    "bytes": 3197,
+    "rows": 114,
+    "nonnull": 14,
+    "used": true
+   },
+   {
+    "key": "Indirect \u2013 Supplies",
+    "bytes": 3151,
+    "rows": 114,
+    "nonnull": 10,
+    "used": true
+   },
+   {
+    "key": "Indirect \u2013 Contract",
+    "bytes": 3130,
+    "rows": 114,
+    "nonnull": 9,
+    "used": true
+   },
+   {
+    "key": "EE Equip Indirect",
+    "bytes": 3120,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "Approved ICR Rate",
+    "bytes": 3093,
+    "rows": 114,
+    "nonnull": 53,
+    "used": true
+   },
+   {
+    "key": "EE DUI Salaries",
+    "bytes": 3089,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "EE OP Salaries",
+    "bytes": 2979,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "EE DD Salaries",
+    "bytes": 2955,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "Equipment Cost",
+    "bytes": 2943,
+    "rows": 114,
+    "nonnull": 65,
+    "used": true
+   },
+   {
+    "key": "Indirect \u2013 Travel",
+    "bytes": 2910,
+    "rows": 114,
+    "nonnull": 9,
+    "used": true
+   },
+   {
+    "key": "Supplies Cost",
+    "bytes": 2898,
+    "rows": 114,
+    "nonnull": 65,
+    "used": true
+   },
+   {
+    "key": "EE DUI Indirect",
+    "bytes": 2898,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "Salaries Cost",
+    "bytes": 2883,
+    "rows": 114,
+    "nonnull": 55,
+    "used": true
+   },
+   {
+    "key": "EE DUI Mileage",
+    "bytes": 2862,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "Has Approved Rate",
+    "bytes": 2850,
+    "rows": 114,
+    "nonnull": 0,
+    "used": false
+   },
+   {
+    "key": "Contract Cost",
+    "bytes": 2803,
+    "rows": 114,
+    "nonnull": 55,
+    "used": true
+   },
+   {
+    "key": "EE OP Indirect",
+    "bytes": 2784,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "EE DD Indirect",
+    "bytes": 2784,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "EE OP Mileage",
+    "bytes": 2750,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "EE DUI Total",
+    "bytes": 2747,
+    "rows": 114,
+    "nonnull": 48,
+    "used": true
+   },
+   {
+    "key": "EE DD Mileage",
+    "bytes": 2736,
+    "rows": 114,
+    "nonnull": 48,
+    "used": false
+   },
+   {
+    "key": "Travel Cost",
+    "bytes": 2723,
+    "rows": 114,
+    "nonnull": 66,
+    "used": true
+   },
+   {
+    "key": "EE DUI Travel",
+    "bytes": 2664,
+    "rows": 114,
+    "nonnull": 46,
+    "used": false
+   },
+   {
+    "key": "EE OP Total",
+    "bytes": 2639,
+    "rows": 114,
+    "nonnull": 48,
+    "used": true
+   },
+   {
+    "key": "EE DD Total",
+    "bytes": 2614,
+    "rows": 114,
+    "nonnull": 48,
+    "used": true
+   },
+   {
+    "key": "EE OP Travel",
+    "bytes": 2557,
+    "rows": 114,
+    "nonnull": 46,
+    "used": false
+   },
+   {
+    "key": "EE DD Travel",
+    "bytes": 2518,
+    "rows": 114,
+    "nonnull": 46,
+    "used": false
+   },
+   {
+    "key": "De Minimis Cap",
+    "bytes": 2508,
+    "rows": 114,
+    "nonnull": 0,
+    "used": false
+   },
+   {
+    "key": "Grant Type",
+    "bytes": 2401,
+    "rows": 114,
+    "nonnull": 114,
+    "used": true
+   },
+   {
+    "key": "De Minimis",
+    "bytes": 2052,
+    "rows": 114,
+    "nonnull": 0,
+    "used": false
+   }
+  ]
+ },
+ "invoices": {
+  "total_bytes": 6353884,
+  "n": 6405,
+  "keys": [
+   {
+    "key": "reimbursement",
+    "bytes": 4047487,
+    "rows": 1099,
+    "nonnull": 1099,
+    "used": true
+   },
+   {
+    "key": "Invoice URL",
+    "bytes": 581952,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "Parent Grant Number",
+    "bytes": 371358,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "Invoice Number",
+    "bytes": 343220,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "Scrape Timestamp",
+    "bytes": 275415,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": false
+   },
+   {
+    "key": "Invoice Period",
+    "bytes": 266572,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "Invoice Status",
+    "bytes": 249936,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "Grant Type",
+    "bytes": 133592,
+    "rows": 6405,
+    "nonnull": 6405,
+    "used": true
+   },
+   {
+    "key": "legacy",
+    "bytes": 84352,
+    "rows": 5272,
+    "nonnull": 5272,
+    "used": true
+   }
+  ]
+ },
+ "qtrs": {
+  "total_bytes": 788911,
+  "n": 2134,
+  "keys": [
+   {
+    "key": "QTR URL",
+    "bytes": 187164,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": true
+   },
+   {
+    "key": "QTR Period",
+    "bytes": 129324,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": true
+   },
+   {
+    "key": "Parent Grant Number",
+    "bytes": 123719,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": true
+   },
+   {
+    "key": "QTR Number",
+    "bytes": 99826,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": true
+   },
+   {
+    "key": "Scrape Timestamp",
+    "bytes": 91762,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": false
+   },
+   {
+    "key": "QTR Status",
+    "bytes": 89722,
+    "rows": 2134,
+    "nonnull": 2134,
+    "used": true
+   },
+   {
+    "key": "Grant Type",
+    "bytes": 39634,
+    "rows": 2134,
+    "nonnull": 399,
+    "used": true
+   },
+   {
+    "key": "legacy",
+    "bytes": 27760,
+    "rows": 1735,
+    "nonnull": 1735,
+    "used": true
+   }
+  ]
+ },
+ "financial": {
+  "total_bytes": 619333,
+  "n": 739,
+  "keys": [
+   {
+    "key": "Document Name",
+    "bytes": 38279,
+    "rows": 739,
+    "nonnull": 739,
+    "used": true
+   },
+   {
+    "key": "Grant Number",
+    "bytes": 30921,
+    "rows": 739,
+    "nonnull": 739,
+    "used": true
+   },
+   {
+    "key": "Monthly September Match",
+    "bytes": 23694,
+    "rows": 739,
+    "nonnull": 11,
+    "used": false
+   },
+   {
+    "key": "Monthly February Match",
+    "bytes": 22954,
+    "rows": 739,
+    "nonnull": 12,
+    "used": false
+   },
+   {
+    "key": "Monthly November Match",
+    "bytes": 22950,
+    "rows": 739,
+    "nonnull": 12,
+    "used": false
+   },
+   {
+    "key": "Monthly December Match",
+    "bytes": 22943,
+    "rows": 739,
+    "nonnull": 10,
+    "used": false
+   },
+   {
+    "key": "Monthly January Match",
+    "bytes": 22204,
+    "rows": 739,
+    "nonnull": 10,
+    "used": false
+   },
+   {
+    "key": "Monthly October Match",
+    "bytes": 22203,
+    "rows": 739,
+    "nonnull": 10,
+    "used": false
+   },
+   {
+    "key": "Monthly August Match",
+    "bytes": 21442,
+    "rows": 739,
+    "nonnull": 3,
+    "used": false
+   },
+   {
+    "key": "Monthly September",
+    "bytes": 20837,
+    "rows": 739,
+    "nonnull": 424,
+    "used": false
+   },
+   {
+    "key": "Monthly March Match",
+    "bytes": 20736,
+    "rows": 739,
+    "nonnull": 13,
+    "used": false
+   },
+   {
+    "key": "Monthly April Match",
+    "bytes": 20735,
+    "rows": 739,
+    "nonnull": 13,
+    "used": false
+   },
+   {
+    "key": "Monthly June Match",
+    "bytes": 20010,
+    "rows": 739,
+    "nonnull": 16,
+    "used": false
+   },
+   {
+    "key": "Monthly July Match",
+    "bytes": 19970,
+    "rows": 739,
+    "nonnull": 5,
+    "used": false
+   },
+   {
+    "key": "Monthly December",
+    "bytes": 19950,
+    "rows": 739,
+    "nonnull": 402,
+    "used": false
+   },
+   {
+    "key": "Monthly November",
+    "bytes": 19871,
+    "rows": 739,
+    "nonnull": 389,
+    "used": false
+   },
+   {
+    "key": "Monthly February",
+    "bytes": 19821,
+    "rows": 739,
+    "nonnull": 379,
+    "used": false
+   },
+   {
+    "key": "Monthly May Match",
+    "bytes": 19260,
+    "rows": 739,
+    "nonnull": 14,
+    "used": false
+   },
+   {
+    "key": "Monthly January",
+    "bytes": 19101,
+    "rows": 739,
+    "nonnull": 384,
+    "used": false
+   },
+   {
+    "key": "Monthly October",
+    "bytes": 18966,
+    "rows": 739,
+    "nonnull": 343,
+    "used": false
+   },
+   {
+    "key": "Monthly August",
+    "bytes": 18375,
+    "rows": 739,
+    "nonnull": 380,
+    "used": false
+   },
+   {
+    "key": "Monthly March",
+    "bytes": 17840,
+    "rows": 739,
+    "nonnull": 432,
+    "used": false
+   },
+   {
+    "key": "Monthly April",
+    "bytes": 17819,
+    "rows": 739,
+    "nonnull": 432,
+    "used": false
+   },
+   {
+    "key": "Monthly June",
+    "bytes": 17104,
+    "rows": 739,
+    "nonnull": 433,
+    "used": false
+   },
+   {
+    "key": "Monthly July",
+    "bytes": 16804,
+    "rows": 739,
+    "nonnull": 364,
+    "used": false
+   },
+   {
+    "key": "Monthly May",
+    "bytes": 16424,
+    "rows": 739,
+    "nonnull": 445,
+    "used": false
+   },
+   {
+    "key": "Organization",
+    "bytes": 12577,
+    "rows": 274,
+    "nonnull": 274,
+    "used": true
+   },
+   {
+    "key": "EA",
+    "bytes": 10496,
+    "rows": 739,
+    "nonnull": 274,
+    "used": true
+   },
+   {
+    "key": "Project Title",
+    "bytes": 9044,
+    "rows": 274,
+    "nonnull": 76,
+    "used": true
+   },
+   {
+    "key": "Total Monthly Match",
+    "bytes": 7771,
+    "rows": 274,
+    "nonnull": 23,
+    "used": false
+   },
+   {
+    "key": "Monthly Extra Match",
+    "bytes": 7672,
+    "rows": 274,
+    "nonnull": 0,
+    "used": false
+   },
+   {
+    "key": "legacy",
+    "bytes": 7440,
+    "rows": 465,
+    "nonnull": 465,
+    "used": true
+   },
+   {
+    "key": "Total Monthly",
+    "bytes": 7080,
+    "rows": 274,
+    "nonnull": 244,
+    "used": false
+   },
+   {
+    "key": "Monthly Extra",
+    "bytes": 6040,
+    "rows": 274,
+    "nonnull": 4,
+    "used": false
+   }
+  ]
+ },
+ "supervisors": {
+  "total_bytes": 1925692,
+  "n": 1540,
+  "keys": [
+   {
+    "key": "Document Name",
+    "bytes": 79574,
+    "rows": 1540,
+    "nonnull": 1540,
+    "used": true
+   },
+   {
+    "key": "Portable Electronic Device Violations",
+    "bytes": 69993,
+    "rows": 1540,
+    "nonnull": 644,
+    "used": true
+   },
+   {
+    "key": "Program Name",
+    "bytes": 68986,
+    "rows": 1540,
+    "nonnull": 1540,
+    "used": false
+   },
+   {
+    "key": "DUI Arrests Patrol (Drugs & Alochol)",
+    "bytes": 68184,
+    "rows": 1540,
+    "nonnull": 424,
+    "used": true
+   },
+   {
+    "key": "Agency Name",
+    "bytes": 66452,
+    "rows": 1540,
+    "nonnull": 1540,
+    "used": false
+   },
+   {
+    "key": "Funding Source",
+    "bytes": 65507,
+    "rows": 1540,
+    "nonnull": 1487,
+    "used": false
+   },
+   {
+    "key": "DUI Arrests - CP (Drugs & Alcohol)",
+    "bytes": 65096,
+    "rows": 1540,
+    "nonnull": 416,
+    "used": true
+   },
+   {
+    "key": "Briefing/Scheduling/Paperwork",
+    "bytes": 58840,
+    "rows": 1540,
+    "nonnull": 871,
+    "used": true
+   },
+   {
+    "key": "Hours at Assists and Crashes",
+    "bytes": 56411,
+    "rows": 1540,
+    "nonnull": 578,
+    "used": true
+   },
+   {
+    "key": "DUI Arrests Patrol (Alcohol)",
+    "bytes": 55939,
+    "rows": 1540,
+    "nonnull": 498,
+    "used": true
+   },
+   {
+    "key": "Saliva Roadside Swab Testing",
+    "bytes": 55449,
+    "rows": 1540,
+    "nonnull": 9,
+    "used": true
+   },
+   {
+    "key": "Processing Hours for Above",
+    "bytes": 53137,
+    "rows": 1540,
+    "nonnull": 541,
+    "used": true
+   },
+   {
+    "key": "Child Passenger Violations",
+    "bytes": 52817,
+    "rows": 1540,
+    "nonnull": 457,
+    "used": true
+   },
+   {
+    "key": "DUI Arrests Patrol (Drugs)",
+    "bytes": 52791,
+    "rows": 1540,
+    "nonnull": 431,
+    "used": true
+   },
+   {
+    "key": "DUI Arrests - CP (Alcohol)",
+    "bytes": 52776,
+    "rows": 1540,
+    "nonnull": 416,
+    "used": true
+   },
+   {
+    "key": "Variable Target Area",
+    "bytes": 51906,
+    "rows": 1540,
+    "nonnull": 524,
+    "used": false
+   },
+   {
+    "key": "Other Traffic Violations",
+    "bytes": 50257,
+    "rows": 1540,
+    "nonnull": 808,
+    "used": true
+   },
+   {
+    "key": "DUI Arrests - CP (Drugs)",
+    "bytes": 49695,
+    "rows": 1540,
+    "nonnull": 415,
+    "used": true
+   },
+   {
+    "key": "Excessive Speed Arrests",
+    "bytes": 48213,
+    "rows": 1540,
+    "nonnull": 473,
+    "used": true
+   },
+   {
+    "key": "Safety Belt Violations",
+    "bytes": 46716,
+    "rows": 1540,
+    "nonnull": 513,
+    "used": true
+   },
+   {
+    "key": "Number of Checkpoints",
+    "bytes": 45120,
+    "rows": 1540,
+    "nonnull": 460,
+    "used": true
+   },
+   {
+    "key": "DUI Processing Hours",
+    "bytes": 43812,
+    "rows": 1540,
+    "nonnull": 506,
+    "used": true
+   },
+   {
+    "key": "DRE Processing Hours",
+    "bytes": 43279,
+    "rows": 1540,
+    "nonnull": 70,
+    "used": true
+   },
+   {
+    "key": "Speeding Violations",
+    "bytes": 42619,
+    "rows": 1540,
+    "nonnull": 807,
+    "used": true
+   },
+   {
+    "key": "Hours at Checkpoint",
+    "bytes": 42099,
+    "rows": 1540,
+    "nonnull": 459,
+    "used": true
+   },
+   {
+    "key": "Salaries Cost",
+    "bytes": 39187,
+    "rows": 1540,
+    "nonnull": 1179,
+    "used": true
+   },
+   {
+    "key": "Evidentiary Tests",
+    "bytes": 38979,
+    "rows": 1540,
+    "nonnull": 478,
+    "used": true
+   },
+   {
+    "key": "Vehicles Stopped",
+    "bytes": 38565,
+    "rows": 1540,
+    "nonnull": 998,
+    "used": true
+   },
+   {
+    "key": "Hours Patrolled",
+    "bytes": 38120,
+    "rows": 1540,
+    "nonnull": 1006,
+    "used": true
+   },
+   {
+    "key": "Hand Held Tests",
+    "bytes": 35935,
+    "rows": 1540,
+    "nonnull": 511,
+    "used": true
+   },
+   {
+    "key": "DRE Evaluations",
+    "bytes": 35497,
+    "rows": 1540,
+    "nonnull": 71,
+    "used": true
+   },
+   {
+    "key": "OSC Violations",
+    "bytes": 34444,
+    "rows": 1540,
+    "nonnull": 563,
+    "used": true
+   },
+   {
+    "key": "Total Mileage",
+    "bytes": 34344,
+    "rows": 1540,
+    "nonnull": 975,
+    "used": true
+   },
+   {
+    "key": ".02 Violations",
+    "bytes": 34299,
+    "rows": 1540,
+    "nonnull": 419,
+    "used": true
+   },
+   {
+    "key": "Other Arrests",
+    "bytes": 32862,
+    "rows": 1540,
+    "nonnull": 520,
+    "used": true
+   },
+   {
+    "key": "Total Hours",
+    "bytes": 32155,
+    "rows": 1540,
+    "nonnull": 1189,
+    "used": true
+   },
+   {
+    "key": "Other Hours",
+    "bytes": 30060,
+    "rows": 1540,
+    "nonnull": 543,
+    "used": true
+   },
+   {
+    "key": "Travel Time",
+    "bytes": 29966,
+    "rows": 1540,
+    "nonnull": 501,
+    "used": true
+   },
+   {
+    "key": "DLS Arrests",
+    "bytes": 29798,
+    "rows": 1540,
+    "nonnull": 537,
+    "used": true
+   },
+   {
+    "key": "Court Hours",
+    "bytes": 29790,
+    "rows": 1540,
+    "nonnull": 455,
+    "used": true
+   },
+   {
+    "key": "Warnings",
+    "bytes": 26023,
+    "rows": 1540,
+    "nonnull": 942,
+    "used": true
+   }
+  ]
+ }
+}

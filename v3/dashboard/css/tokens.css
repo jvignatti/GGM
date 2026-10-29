@@ -1,0 +1,236 @@
+/* Design tokens.
+ *
+ * Every colour, space, size and radius in the dashboard comes from here. No view
+ * declares a raw hex value or an arbitrary pixel size. Changing the look means
+ * editing this file and nothing else.
+ *
+ * Light is defined on :root. Dark redefines only the tokens whose ROLE changes, so a
+ * value can never exist in one theme and be missing from the other.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ── Surface ─────────────────────────────────────────────────────────── */
+  --bg:              #f4f6f8;
+  --surface:         #ffffff;
+  --surface-sunken:  #eef1f4;
+  --surface-hover:   #f5f7f9;
+  --surface-inset:   #f8fafb;
+
+  --border:          #e2e7ec;
+  --border-strong:   #cbd3db;
+
+  /* The top bar is dark in both themes: it anchors the page and carries identity. */
+  --chrome:          #10241c;
+  --chrome-text:     #e8f2ec;
+  --chrome-muted:    #8fb0a1;
+  --chrome-border:   #1d3a2e;
+
+  /* ── Text ────────────────────────────────────────────────────────────── */
+  --text:            #101519;
+  --text-muted:      #58636f;
+  --text-faint:      #8b95a1;
+  --text-inverse:    #ffffff;
+
+  /* ── Accent ──────────────────────────────────────────────────────────── */
+  --accent:          #16704a;
+  --accent-hover:    #115c3c;
+  --accent-soft:     #e2efe9;
+  --accent-text:     #0f5537;
+
+  /* ── Status ──────────────────────────────────────────────────────────── */
+  --ok:              #1b7a4c;
+  --ok-soft:         #e2f1e8;
+  --warn:            #8f5b06;
+  --warn-soft:       #faeeda;
+  --risk:            #a12724;
+  --risk-soft:       #fbe6e5;
+  --info:            #1b5c9c;
+  --info-soft:       #e3edf6;
+
+  /* ── Grant type, categorical ─────────────────────────────────────────── */
+  /* Distinguishable by hue AND by lightness, so the coding survives greyscale
+   * printing and the common forms of colour blindness. */
+  --type-dre:        #1b5c9c;   --type-dre-soft:  #e3edf6;
+  --type-educ:       #8f5b06;   --type-educ-soft: #faeeda;
+  --type-ee:         #6b3fa0;   --type-ee-soft:   #efe8f7;
+  --type-trcc:       #0f6b6b;   --type-trcc-soft: #dff0f0;
+  --type-other:      #58636f;   --type-other-soft:#eef1f4;
+
+  /* ── Data ────────────────────────────────────────────────────────────── */
+  --data:            #2f8f66;   /* default series */
+  --data-dim:        #b7d7c7;   /* de-emphasised series */
+  --grid:            #e6ebef;   /* chart gridlines */
+  --axis:            #aab4bf;
+  --reference:       #a12724;   /* median / threshold lines */
+
+  --ramp-1: #dcebe3;
+  --ramp-2: #a9cebc;
+  --ramp-3: #74b195;
+  --ramp-4: #43926f;
+  --ramp-5: #16704a;
+
+  /* ── Type ────────────────────────────────────────────────────────────── */
+  /* All three are self-hosted in vendor/fonts -- no external request, so the
+   * dashboard renders identically on a server with no outbound internet.
+   * Lexend for headings (designed for reading legibility), Source Sans 3 for UI
+   * and body, JetBrains Mono for grant numbers and figures. */
+  --font-display: "Lexend", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --fs-2xs:  0.625rem;    /* 10px - chart ticks */
+  --fs-xs:   0.6875rem;   /* 11px - labels, table meta */
+  --fs-sm:   0.8125rem;   /* 13px - table body, UI */
+  --fs-base: 0.875rem;    /* 14px - prose */
+  --fs-md:   1rem;        /* 16px - card titles */
+  --fs-lg:   1.25rem;     /* 20px - section headings */
+  --fs-xl:   1.625rem;    /* 26px - page title */
+  --fs-2xl:  2.125rem;    /* 34px - stat figures */
+
+  --lh-tight: 1.2;
+  --lh-snug:  1.4;
+  --lh-base:  1.55;
+
+  --tracking-label: 0.06em;
+
+  /* ── Space ───────────────────────────────────────────────────────────── */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.25rem;
+  --s-6: 1.75rem;
+  --s-7: 2.5rem;
+
+  /* ── Shape ───────────────────────────────────────────────────────────── */
+  --r-sm: 4px;
+  --r-md: 7px;
+  --r-lg: 10px;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 32, 0.05);
+  --shadow-md: 0 4px 14px rgba(16, 24, 32, 0.09);
+
+  --topbar-h: 52px;
+  --nav-w:    198px;
+  --maxw:     1560px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg:              #0d1014;
+    --surface:         #151a20;
+    --surface-sunken:  #1c222a;
+    --surface-hover:   #1f262f;
+    --surface-inset:   #11161b;
+
+    --border:          #262e37;
+    --border-strong:   #3a444f;
+
+    --chrome:          #0a1410;
+    --chrome-text:     #dfeee6;
+    --chrome-muted:    #7d9c8d;
+    --chrome-border:   #16281f;
+
+    --text:            #e6ecf2;
+    --text-muted:      #98a3b0;
+    --text-faint:      #6a7583;
+    --text-inverse:    #0d1014;
+
+    --accent:          #46bd8a;
+    --accent-hover:    #5fcb9b;
+    --accent-soft:     #122b1f;
+    --accent-text:     #7ad5ac;
+
+    --ok:              #46bd8a;
+    --ok-soft:         #112619;
+    --warn:            #d9a441;
+    --warn-soft:       #2b2113;
+    --risk:            #e0655f;
+    --risk-soft:       #2f1715;
+    --info:            #5ba3e3;
+    --info-soft:       #12202d;
+
+    --type-dre:        #5ba3e3;  --type-dre-soft:  #12202d;
+    --type-educ:       #d9a441;  --type-educ-soft: #2b2113;
+    --type-ee:         #a888e0;  --type-ee-soft:   #211a2e;
+    --type-trcc:       #43b8b8;  --type-trcc-soft: #102626;
+    --type-other:      #98a3b0;  --type-other-soft:#1c222a;
+
+    --data:            #46bd8a;
+    --data-dim:        #2c4d3d;
+    --grid:            #222a33;
+    --axis:            #4b5663;
+    --reference:       #e0655f;
+
+    --ramp-1: #163023;
+    --ramp-2: #1f4a37;
+    --ramp-3: #2b6b50;
+    --ramp-4: #379068;
+    --ramp-5: #46bd8a;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg:              #0d1014;
+  --surface:         #151a20;
+  --surface-sunken:  #1c222a;
+  --surface-hover:   #1f262f;
+  --surface-inset:   #11161b;
+
+  --border:          #262e37;
+  --border-strong:   #3a444f;
+
+  --chrome:          #0a1410;
+  --chrome-text:     #dfeee6;
+  --chrome-muted:    #7d9c8d;
+  --chrome-border:   #16281f;
+
+  --text:            #e6ecf2;
+  --text-muted:      #98a3b0;
+  --text-faint:      #6a7583;
+  --text-inverse:    #0d1014;
+
+  --accent:          #46bd8a;
+  --accent-hover:    #5fcb9b;
+  --accent-soft:     #122b1f;
+  --accent-text:     #7ad5ac;
+
+  --ok:              #46bd8a;
+  --ok-soft:         #112619;
+  --warn:            #d9a441;
+  --warn-soft:       #2b2113;
+  --risk:            #e0655f;
+  --risk-soft:       #2f1715;
+  --info:            #5ba3e3;
+  --info-soft:       #12202d;
+
+  --type-dre:        #5ba3e3;  --type-dre-soft:  #12202d;
+  --type-educ:       #d9a441;  --type-educ-soft: #2b2113;
+  --type-ee:         #a888e0;  --type-ee-soft:   #211a2e;
+  --type-trcc:       #43b8b8;  --type-trcc-soft: #102626;
+  --type-other:      #98a3b0;  --type-other-soft:#1c222a;
+
+  --data:            #46bd8a;
+  --data-dim:        #2c4d3d;
+  --grid:            #222a33;
+  --axis:            #4b5663;
+  --reference:       #e0655f;
+
+  --ramp-1: #163023;
+  --ramp-2: #1f4a37;
+  --ramp-3: #2b6b50;
+  --ramp-4: #379068;
+  --ramp-5: #46bd8a;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
