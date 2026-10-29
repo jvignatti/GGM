@@ -1,0 +1,8 @@
+# Python packages master_scrape_v2.py needs.
+# Installed by 1-SETUP.bat.  Chromium itself is NOT a pip package — 1-SETUP.bat
+# also runs "playwright install chromium", which downloads it (~130 MB, once).
+playwright>=1.44
+pandas>=2.0
+openpyxl>=3.1
+beautifulsoup4>=4.12
+keyring>=24.0

@@ -1,0 +1,39 @@
+GGM GRANT DASHBOARD
+===================
+
+  FIRST TIME ONLY
+  ---------------
+     [ 1-SETUP.bat ]            installs what is needed
+            |
+            v
+     [ set-password.bat ]       only if setup asks for it
+            |
+  ==========|===============================================
+  EVERY DAY |
+            v
+     +------+---------------------+
+     |                            |
+     v                            v
+ [ 2-OPEN-DASHBOARD ]     [ 3-UPDATE-DATA ]
+   look at the data        scrape the portal  (15-30 min)
+     |                            |
+     +----------> reload <--------+
+                    |
+                    v
+            you are looking at
+              the fresh data
+
+  STUCK?  ->  [ CHECK.bat ]     names the problem and the fix
+
+
+NOTES
+  Leave the black console window open while you use the dashboard.
+  3-UPDATE-DATA drives its own browser - do not click inside it.
+  Do NOT double-click index.html; browsers block it from loading data.
+
+PREVIEW
+  coming-next\  is the next version, for review only. Not deployable.
+  Start at coming-next\README.md.
+
+Full instructions:  START-HERE.md
+Internals:          scraper\HOW-IT-WORKS.md

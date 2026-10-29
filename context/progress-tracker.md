@@ -2,6 +2,137 @@
 
 ---
 
+## 2026-08-31 — `test_v2/to-ads/` portable deployment folder (complete)
+
+A self-contained, hand-off-able folder that runs the **v2** pipeline and the
+`test_v2` dashboard on a machine that has never seen this project. Built for the
+service machine; replaces "drop the JSON next to the HTML" with nothing at all —
+the scraper publishes into the same folder the dashboard is served from.
+
+### Layout
+
+```
+to-ads/  index.html · data-manifest.json · grants_data_2026-08-14.json · vendor/
+         1-SETUP.bat · 2-OPEN-DASHBOARD.bat · 3-UPDATE-DATA.bat
+         set-password.bat · CHECK.bat · serve.py
+         READ ME FIRST.txt · START-HERE.md
+         scraper/  master_scrape_v2.py + every input it cannot regenerate
+```
+
+14 MB total.
+
+### The only code change to the scraper
+
+`DEPLOY_DIR` was the single machine-layout-dependent line in `master_scrape_v2.py`:
+
+```python
+DEPLOY_DIR = SCRIPTS_DIR.parent / "GGM" / "GGM" / "test_v2"   # before
+DEPLOY_DIR = SCRIPTS_DIR.parent                                # after
+```
+
+Audited the whole file first: **no absolute paths anywhere**, everything already
+resolved from `Path(__file__).parent`. That one line was the entire portability
+defect. The folder now works under any drive, user name, or machine name.
+
+`SHSO/scripts/master_scrape_v2.py` is untouched and still deploys to `test_v2/`.
+
+### New files (why each exists)
+
+- **`serve.py`** — `index.html` fetches its data, and browsers block `fetch()` on
+  `file://`. Nothing makes double-clicking work, so the folder ships its own
+  server. Binds `127.0.0.1` only, sends `no-store` on the manifest, and 404s
+  `/scraper/` so the pipeline is not browsable.
+- **`check_setup.py` / `CHECK.bat`** — pass/fail on Python, the five packages,
+  Chromium, credentials, all seven un-regenerable inputs, and the dashboard files.
+  Names the fix for each failure. Changes nothing.
+- **`set_credentials.py` / `set-password.bat`** — writes the portal login to the
+  Windows Credential Manager, per machine. **No password ever lands in the folder**,
+  which is what keeps the folder safe to copy.
+- **Three numbered `.bat` files** — CRLF, `cd /d "%~dp0"`, `py` with a `python`
+  fallback and a real message when neither exists.
+
+### Docs split (2026-08-31, second pass)
+
+Instructions were too long for the front door. Now three files, nothing dropped:
+
+- **`READ ME FIRST.txt`** — an ASCII flow diagram and three notes. Renders the same
+  in Notepad, VS Code, and on paper.
+- **`START-HERE.md`** — same flow, the five scripts as a table, the three things
+  that bite (no double-click, don't delete `scraper/`, don't ship via git), and a
+  troubleshooting table. Written for a junior IT reader.
+- **`scraper/HOW-IT-WORKS.md`** — everything technical, moved intact: portability
+  and `DEPLOY_DIR`, the two-request manifest contract, publish atomicity and
+  rollback, `serve.py` behaviour, the settings table, the seven un-regenerable
+  inputs, the three-step run, moving to a web server + server config, the git
+  caveat.
+
+### Verified
+
+- `CHECK.bat` → READY, all checks pass, em-dashes render (stdout reconfigured to
+  UTF-8, same guard as `master_scrape_v2.main()`).
+- Server probed live: `index.html` 200 · manifest 200 with `Cache-Control:
+  no-store` · 6.6 MB dataset 200 · `vendor/fonts.css` 200 · `/scraper/` **404** ·
+  `/scraper/Grant Summary.csv` **404**.
+- `index.html`, `vendor/fonts.css` and the dataset are **byte-identical** (md5) to
+  the live `test_v2/` copies.
+- Not verified in-session: visual render. The Chrome extension was not connected;
+  the page is byte-identical to the one already in use.
+
+### `coming-next/` — v3 preview for review (2026-08-31, third pass)
+
+Added inside `to-ads/`, review-only, explicitly **not deployable** (deployment for
+v3 is still open work):
+
+- `coming-next/dashboard/` — full copy of `v3/dashboard/`. The modular successor:
+  `index.html` + 2 stylesheets + 6 modules + 6 views (~138 KB), no build step, ES
+  modules loaded natively. Ships its own dataset (16,518 records, 2026-08-26) so it
+  renders with zero setup. Its own `check_paths.py` passes on the copy.
+- `coming-next/scraper/` — `master_scrape_v3.py` plus all of `v3/docs/`
+  (audit F-1…F-72 / D-1…D-18, design, build plan, DOM map, data sources) and
+  `V3-README.md`.
+- `coming-next/README.md` — review note: what the script changes (never logs in /
+  CDP-attach, change feed 1,712→11, Excel eliminated, label-driven fields), what the
+  index changes (six sections; Processing and Punctuality are new), the stage table
+  with F still open, and the five known-open items. No deployment steps.
+
+⚠ `dashboard/README.md` came across carrying a standalone "Deploying" section. It
+was **not** edited — that document is part of what is under review — so both
+`coming-next/README.md` and `START-HERE.md` say plainly to ignore it.
+
+### Defect found and fixed while testing this pass
+
+`serve.py` set `socketserver.TCPServer.allow_reuse_address = True`. On Windows
+`SO_REUSEADDR` lets a second socket bind a port another process is already
+listening on; two servers then split requests at random. Caught live — an older
+copy of `serve.py` kept answering some requests with pre-edit behaviour while the
+new one answered others. Removed, with the reason written at the line. The port
+loop now moves to 8011 instead, which is the intended behaviour.
+
+Also widened the `/scraper/` guard from `startswith` to a per-path-segment match,
+so `/coming-next/scraper/` and any future `*/scraper/` are 404 too.
+
+Re-verified after both changes: one listener; `/index.html` 200 ·
+`/coming-next/dashboard/index.html` 200 · `/scraper/master_scrape_v2.py` 404 ·
+`/coming-next/scraper/master_scrape_v3.py` 404. `CHECK.bat` still READY.
+
+Folder is now 28 MB.
+
+### Shipped inputs that the scraper cannot regenerate
+
+`Grant Summary.csv`, `Indirect Cost.csv` (hand-exported 1–2×/year),
+`Grants_Invoices.csv`, `Grants_QTR.csv` (the FY25 rows a LIST run carries forward),
+`old_gears_data.json`, both `list_to_work*.xlsx`. Deleting any of them does not
+error — it silently produces a dataset missing a year. Called out in `START-HERE.md`.
+
+### ⚠ Git does not ship this folder
+
+`.gitignore` (correctly) excludes `grants_data*.json`, `old_gears_data*.json`,
+`data-manifest.json`, `*.xlsx`, `*.csv`. Git tracks only the code and docs, so
+**a clone of the repo is not a runnable folder**. Hand it over as a copied
+folder or a zip, never as a `git clone`.
+
+---
+
 ## 2026-08-25 — v3 pipeline: live portal audit + build started
 
 Full findings: `v3/docs/SCRAPER-AUDIT-2026-08-25.md` (F-1..F-51, D-1..D-8).

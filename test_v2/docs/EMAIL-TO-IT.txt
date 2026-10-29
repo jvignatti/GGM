@@ -1,0 +1,118 @@
+Subject: GGM Grant Dashboard - ready for web deployment, SSO support needed
+
+Team,
+
+The SHSO Grant Dashboard (GGM) is ready to move from a local file to a hosted
+web application. This note summarizes what changed, what we need from IT, and
+where the full documentation lives.
+
+
+WHAT IT IS
+
+A read-only dashboard covering our active federal highway safety grants and
+historical records - roughly 11,000 records across 596 grants. It shows
+invoice and quarterly report compliance, financial utilization, indirect
+costs, and a per-organization performance score, and it exports Word and PDF
+reports.
+
+It is a static site: one HTML file, a local library folder, and a JSON data
+file. There is no backend, no database, and no user accounts. It only reads
+data - it never writes to the grants portal.
+
+
+WHAT CHANGED
+
+1. Automatic data loading. The dashboard previously required a user to
+   manually locate and drag in a data file. It now loads its data
+   automatically from its own folder using relative paths, so the same
+   package runs unchanged on a laptop or on a server. Nothing needs to be
+   edited when it moves between environments.
+
+2. Data refresh is now hands-off. Our scraper publishes directly to the
+   dashboard folder. Each refresh is written under a dated filename, which
+   guarantees that users never see cached or stale financial figures. No one
+   copies or renames files manually.
+
+3. No external dependencies. The dashboard previously pulled fonts and three
+   JavaScript libraries from public internet CDNs on every page load. All of
+   these are now served locally. The site makes zero outbound requests at
+   runtime, which also means a strict Content-Security-Policy can be applied.
+
+4. A known-vulnerable library was removed. One of those CDN libraries carried
+   two published CVEs. It turned out to be used only by obsolete code, so it
+   was removed entirely rather than upgraded.
+
+5. Security and logic review completed. Findings are documented, ranked, and
+   summarized below.
+
+
+WHAT WE NEED FROM IT
+
+The application is prepared for SSO but does not implement it. Three
+integration points are marked in the code, and the expected identity object,
+session handling, and recommended security headers are fully specified in the
+documentation. We have deliberately not written placeholder authentication
+code, so there is nothing to unpick - the integration points are clean.
+
+One item is more important than the rest, and we would like to confirm it
+explicitly before go-live:
+
+    The dataset is a static file. Authentication applied to the page does
+    not protect it. Unless the server enforces authorization across the
+    entire directory, the data file can be downloaded directly by anyone
+    with the URL, without signing in.
+
+Our request is that access control be enforced at the server or proxy layer
+on the whole application path, not only on the landing page. The
+documentation includes a short acceptance test to confirm this is working.
+
+Until that is in place, we are treating the site as internal-only. This is
+Vermont grant financial data, including award amounts and staff contact
+details, and the source portal requires a login.
+
+
+REVIEW FINDINGS - SUMMARY
+
+The review covered the dashboard, the deployment posture, and the data
+collection script. The calculation logic held up well: every documented data
+rule was verified against the live dataset and passed, with one exception.
+
+Two items need a decision from our side, and neither has been changed
+unilaterally because both affect reported numbers:
+
+  - For 48 grants, the approved budget figure falls back to a field that
+    includes matching funds, which overstates the federal award. All 48 are
+    FY2025 enforcement grants.
+
+  - The performance score shown on screen and the score printed in the
+    exported Word report are calculated by two different formulas. They will
+    not agree. We need to decide which one is authoritative.
+
+Everything else found was low severity or documentation accuracy, and the
+straightforward items have already been corrected.
+
+
+DOCUMENTATION
+
+All of the following are in the project's docs folder:
+
+  SSO-INTEGRATION.md      What IT needs. Integration points, identity
+                          contract, required server-side controls,
+                          recommended headers, and a go-live checklist.
+
+  DEPLOYMENT.md           How to host it, how data refresh works, and
+                          troubleshooting.
+
+  AUDIT.md                Full security and logic review with severities,
+                          evidence, and recommended remediation order.
+
+  DASHBOARD-TECHNICAL.md  How the dashboard works and how every figure is
+                          calculated.
+
+  SCRAPER-TECHNICAL.md    How the data collection script works, including
+                          its failure modes and operational runbook.
+
+Happy to walk through any of this, and to sit down with whoever picks up the
+SSO work.
+
+Thanks,
