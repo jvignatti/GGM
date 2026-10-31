@@ -1570,6 +1570,129 @@ def write_stage_d_outputs(results: list[dict], failures: list[dict]) -> tuple[Pa
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# DOCUMENT PARSERS — pure functions over one document page's HTML
+# ═══════════════════════════════════════════════════════════════════════════
+# One page per job, verified live 2026-10-28 (API-SPEC D-19..D-23):
+#   Modification Summary  -> every saved field of the document, one block per form
+#   Status History        -> every status step with time, person, notes
+#   Attachment Repository -> COUNT ONLY; file names are never read
+#   Organization page     -> name / phone / address (never the Details Report)
+#   Insurance page        -> policy amounts and dates; uploaded files never read
+# The session-scoped pages carry the open document's number in
+# #docAuxNavTopperLink; every parser returns it as "doc" for the name check.
+
+INSURANCE_POLICIES = {   # type -> (amount alias, effective alias, expiration alias)
+    "Each_Occurence": ("Amount_Each_Occurence", "PolicyEffective_Each_Occurence", "PolicyExpiration_Each_Occurence"),
+    "General_Aggregate": ("Amount_General_Aggregate", "PolicyEffective_General_Aggregate", "PolicyExpiration_General_Aggregate"),
+    "Products": ("Amount_Products", "PolicyEffective_Products", "PolicyExpiration_Products"),
+    "Personal": ("Amount_Personal", "PolicyEffective_Personal", "PolicyExpiration_Personal"),
+    "Auto": ("Amount_Auto", "PolicyEffective_Auto", "PolicyExpiration_Auto"),
+    "WC": ("AmountWC", "PolicyEffectiveWC", "PolicyExpiresWC"),
+}
+ORG_PAGE_FIELDS = {"name": "Org_Name", "phone": "Org_Phone", "address": "Org_Address",
+                   "address2": "Org_Address2", "city": "Org_City", "zip": "Org_ZipCode"}
+
+
+def _doc_number(soup: BeautifulSoup) -> str:
+    top = soup.find(id="docAuxNavTopperLink")
+    return top.get_text(strip=True) if top else ""
+
+
+def _int(text: str) -> int:
+    text = text.strip()
+    return int(text) if text.isdigit() else 0
+
+
+def parse_mod_summary(html: str) -> dict:
+    """{"doc", "blocks": [{"saved", "fields": [{"name","value","f","r","s","p"}]}]}.
+    `value` is Version B (the current saved value); `saved` is the block's
+    'On: <timestamp>' -- when that form was last saved."""
+    soup = BeautifulSoup(html, "html.parser")
+    blocks = []
+    for panel in soup.select("div.panel"):
+        table = panel.find("table")
+        if table is None:
+            continue
+        on = panel.find("span", string=re.compile(r"^\s*On:"))
+        saved = on.get_text(strip=True)[3:].strip() if on else ""
+        fields = []
+        for tr in table.select("tbody tr"):
+            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
+            if len(cells) < 8:
+                continue
+            fields.append({"name": cells[0], "value": cells[2],
+                           "f": _int(cells[4]), "r": _int(cells[5]), "s": _int(cells[6]), "p": _int(cells[7])})
+        blocks.append({"saved": saved, "fields": fields})
+    return {"doc": _doc_number(soup), "blocks": blocks}
+
+
+def fields_to_dict(blocks: list[dict]) -> dict:
+    """Flatten blocks to {name: value}. A name that repeats across rows (r > 1)
+    becomes a list in row order -- e.g. a QTR's per-measure CurrentTotal."""
+    rows: dict[str, list[tuple[int, str]]] = {}
+    for block in blocks:
+        for fld in block["fields"]:
+            rows.setdefault(fld["name"], []).append((fld["r"], fld["value"]))
+    out: dict = {}
+    for name, vals in rows.items():
+        out[name] = vals[0][1] if len(vals) == 1 else [v for _, v in sorted(vals, key=lambda x: x[0])]
+    return out
+
+
+def parse_status_history(html: str) -> dict:
+    """{"doc", "steps": [{"seq","status","at","person","notes"}]} from
+    table#DocumentProcessStepList (Status | Date/Time | Person | Notes)."""
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table", id="DocumentProcessStepList")
+    steps = []
+    if table is not None:
+        for tr in table.select("tbody tr"):
+            cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
+            if len(cells) < 3:
+                continue
+            steps.append({"seq": len(steps) + 1, "status": cells[0], "at": cells[1],
+                          "person": cells[2], "notes": cells[3] if len(cells) > 3 else ""})
+    return {"doc": _doc_number(soup), "steps": steps}
+
+
+def count_attachments(html: str) -> dict:
+    """{"doc", "count"} -- data rows only. Names and links are never read."""
+    soup = BeautifulSoup(html, "html.parser")
+    count = sum(1 for table in soup.find_all("table")
+                for tr in table.select("tbody tr") if tr.find("td"))
+    return {"doc": _doc_number(soup), "count": count}
+
+
+def parse_org_page(html: str) -> dict:
+    soup = BeautifulSoup(html, "html.parser")
+    out = {}
+    for key, elem_id in ORG_PAGE_FIELDS.items():
+        el = soup.find(id=elem_id)
+        out[key] = (el.get("value") or "").strip() if el else ""
+    return out
+
+
+def _alias_value(soup: BeautifulSoup, alias: str) -> str:
+    el = soup.find(attrs={"data-igx-alias": alias})
+    if el is None:
+        return ""
+    return (el.get("data-igx-saved") or el.get("value") or "").strip()
+
+
+def parse_insurance(html: str) -> dict:
+    """{"year", "policies": [{"type","amount","effective","expires"}]}. Only the
+    fields named in INSURANCE_POLICIES are read; the Insurance / WCWaiver upload
+    inputs are never touched."""
+    soup = BeautifulSoup(html, "html.parser")
+    policies = []
+    for ptype, (amount, effective, expires) in INSURANCE_POLICIES.items():
+        policies.append({"type": ptype, "amount": _alias_value(soup, amount),
+                         "effective": _alias_value(soup, effective),
+                         "expires": _alias_value(soup, expires)})
+    return {"year": _alias_value(soup, "Year"), "policies": policies}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
