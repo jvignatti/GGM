@@ -91,7 +91,7 @@ import re
 import shutil
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -2336,6 +2336,225 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# BUSINESS RULES — due dates, holds, insurance, cycle time (operator, 2026-10-28)
+# ═══════════════════════════════════════════════════════════════════════════
+# Invoices: due the 7th of the month after the period. QTRs: the 7th of the
+# month after the quarter. Nothing is due before the agreement is executed;
+# periods that ended before execution are due 30 days after it. An amendment
+# freezes everything from 'Amendment Request In Process' to its execution, and
+# anything that fell due inside it is due on the first 7th after (no grace).
+# A document sent back for modification is due the next day; the days the
+# grantee holds it are counted. GGM only reports these -- it changes nothing.
+
+MONTHS = {m: i for i, m in enumerate(
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], start=1)}
+QUARTER_END_MONTH = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9}   # federal FY; Q5 = final, treated as Q4
+INSURANCE_TIERS = (7, 15, 30, 45)                      # operator: these four only
+PORTAL_DATE_FORMATS = ("%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y", "%m/%d/%y", "%b %d %Y %I:%M%p")
+CATCH_UP_DAYS = 30
+
+
+def parse_portal_date(text: str) -> Optional[date]:
+    text = " ".join((text or "").split())
+    for fmt in PORTAL_DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _month_end(year: int, month: int) -> date:
+    first_next = date(year + month // 12, month % 12 + 1, 1)
+    return first_next - timedelta(days=1)
+
+
+def _seventh_after(d: date) -> date:
+    """The 7th of the month following d."""
+    return date(d.year + d.month // 12, d.month % 12 + 1, 7)
+
+
+def _next_seventh_on_or_after(d: date) -> date:
+    return d.replace(day=7) if d.day <= 7 else _seventh_after(d)
+
+
+def period_end(number: str) -> Optional[date]:
+    """Last day of the period a document reports on, from its number:
+    '...-INV-Jul-2026-...' -> 2026-07-31; '...-QTR1-2026-...' -> 2025-12-31."""
+    number = document_key(number)
+    inv = re.search(r"-INV-([A-Z][a-z]{2})-(\d{4})-", number)
+    if inv and inv.group(1) in MONTHS:
+        return _month_end(int(inv.group(2)), MONTHS[inv.group(1)])
+    qtr = re.search(r"-QTR(\d)-(\d{4})-", number)
+    if qtr:
+        q, fy = int(qtr.group(1)), int(qtr.group(2))
+        month = QUARTER_END_MONTH.get(q)
+        if month:
+            return _month_end(fy - 1 if month == 12 else fy, month)
+    return None
+
+
+def _due(period_close: date, executed_at: Optional[date], freezes: list) -> Optional[date]:
+    if executed_at is None:
+        return None
+    due = executed_at + timedelta(days=CATCH_UP_DAYS) if period_close < executed_at \
+        else _seventh_after(period_close)
+    for start, end in freezes:
+        if start <= due and (end is None or due <= end):
+            if end is None:
+                return None
+            due = _next_seventh_on_or_after(end)
+    return due
+
+
+def invoice_due(period_end_: date, executed_at: Optional[date], freezes: list) -> Optional[date]:
+    return _due(period_end_, executed_at, freezes)
+
+
+def qtr_due(quarter_end: date, executed_at: Optional[date], freezes: list) -> Optional[date]:
+    return _due(quarter_end, executed_at, freezes)
+
+
+def _step_date(step: dict) -> Optional[date]:
+    return parse_portal_date(step.get("at", ""))
+
+
+def freezes_from_history(steps: list[dict]) -> list[tuple]:
+    freezes, start = [], None
+    for step in steps:
+        if step["status"] == "Amendment Request In Process" and start is None:
+            start = _step_date(step)
+        elif step["status"] == "Agreement Executed" and start is not None:
+            freezes.append((start, _step_date(step)))
+            start = None
+    if start is not None:
+        freezes.append((start, None))
+    return freezes
+
+
+def first_execution(steps: list[dict]) -> Optional[date]:
+    return next((_step_date(s) for s in steps if s["status"] == "Agreement Executed"), None)
+
+
+def cycle_times(steps: list[dict]) -> dict:
+    def first(status):
+        return next((_step_date(s) for s in steps if s["status"] == status), None)
+    started, submitted = first("Application in Process"), first("Application Submitted")
+    executed = first("Agreement Executed")
+    return {"started": started.isoformat() if started else None,
+            "submitted": submitted.isoformat() if submitted else None,
+            "executed": executed.isoformat() if executed else None,
+            "days_submit_to_execute": (executed - submitted).days if executed and submitted else None}
+
+
+def held_days(steps: list[dict], today: date) -> int:
+    """Days since the last 'Modifications Required' with no resubmission after it."""
+    sent = None
+    for step in steps:
+        if "Modifications Required" in step["status"]:
+            sent = _step_date(step)
+        elif "Submitted" in step["status"]:
+            sent = None
+    return (today - sent).days if sent else 0
+
+
+def insurance_tier(expires: date, today: date) -> Optional[str]:
+    days = (expires - today).days
+    if days < 0:
+        return "expired"
+    return next((str(t) for t in INSURANCE_TIERS if days <= t), None)
+
+
+def is_awaiting_payment(status: str) -> bool:
+    """D-18: the number is final at Program Administrator In Review; paid at
+    Payment Processed. Supersedes the old 'has a PC signature' rule."""
+    try:
+        return 3 <= _rank("invoice", status) < 5
+    except ValueError:
+        return False
+
+
+def _grant_key(program: str, org_token: str, fy: str) -> tuple:
+    return (program, org_token.strip().lower(), fy)
+
+
+def _doc_grant_key(number: str) -> Optional[tuple]:
+    parts = document_key(number).split("-")
+    if len(parts) >= 5 and parts[1] == "INV" and parts[2] in MONTHS:
+        year = int(parts[3])
+        fy = year + 1 if MONTHS[parts[2]] >= 10 else year
+        return _grant_key(parts[0], parts[4], str(fy))
+    if len(parts) >= 4 and parts[1].startswith("QTR"):
+        return _grant_key(parts[0], parts[3], parts[2])
+    return None
+
+
+def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict], orgs: list[dict],
+                     today: date) -> dict:
+    """Annotates documents in place (due, awaiting_payment, held_days, cycle)
+    and returns the Compliance Center lists."""
+    by_key = {}
+    for g in grants:
+        parts = g["number"].split("-")
+        if len(parts) >= 3:
+            by_key[_grant_key(parts[0], parts[2], parts[1])] = g
+        g["cycle"] = cycle_times(g.get("history", []))
+    out = {"late": [], "sent_back": [], "waiting_shso": [], "delinquent": [], "insurance": []}
+
+    def item(kind, doc, reason, since, due=None, days=None, **extra):
+        return {"kind": kind, "guid": doc.get("guid", ""), "number": doc["number"],
+                "org": doc.get("organization", ""), "reason": reason,
+                "since": since.isoformat() if since else None,
+                "due": due.isoformat() if due else None, "days": days, **extra}
+
+    for kind, docs, due_fn, review_ranks in (("invoice", invoices, invoice_due, range(1, 5)),
+                                             ("qtr", qtrs, qtr_due, range(1, 3))):
+        for d in docs:
+            grant = by_key.get(_doc_grant_key(d["number"]) or ())
+            if grant is None and d["number"].split("-")[0] == "EDUC":   # TRCC/EDU share EDUC-INV
+                key = _doc_grant_key(d["number"])
+                grant = by_key.get(("TRCC",) + key[1:]) if key else None
+            history = grant.get("history", []) if grant else []
+            close = period_end(d["number"])
+            due = due_fn(close, first_execution(history), freezes_from_history(history)) if close else None
+            d["due"] = due.isoformat() if due else None
+            last = d.get("history") or []
+            since = _step_date(last[-1]) if last else parse_portal_date(d.get("status_date", ""))
+            try:
+                rank = _rank(kind, d["status"])
+            except ValueError:
+                continue
+            if kind == "invoice":
+                d["awaiting_payment"] = is_awaiting_payment(d["status"])
+            if "Modifications Required" in d["status"]:
+                sent = since or today
+                days = held_days(last, today) if last else (today - sent).days
+                d["held_days"] = days
+                out["sent_back"].append(item(kind, d, d["status"], sent, sent + timedelta(days=1), days))
+            elif rank == 0 and due and today > due:
+                out["late"].append(item(kind, d, "not submitted", since, due, (today - due).days))
+            elif rank in review_ranks:
+                out["waiting_shso"].append(item(kind, d, d["status"], since, None,
+                                                (today - since).days if since else None))
+    for g in grants:
+        if g.get("status") == "Delinquent":
+            out["delinquent"].append(item("grant", g, "Delinquent", parse_portal_date(g.get("status_date", "")),
+                                          contacts=g.get("contacts", {})))
+    for o in orgs:
+        for p in (o.get("insurance") or {}).get("policies", []):
+            expires = parse_portal_date(p.get("expires", ""))
+            tier = insurance_tier(expires, today) if expires else None
+            if tier:
+                days = (expires - today).days
+                reason = (f"{p['type']} expired {-days} days ago" if tier == "expired"
+                          else f"{p['type']} expires in {days} days ({tier}-day notice)")
+                out["insurance"].append({"kind": "org", "guid": o.get("guid", ""), "number": "",
+                                         "org": o.get("name", ""), "reason": reason, "tier": tier,
+                                         "since": None, "due": expires.isoformat(), "days": days})
+    return out
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — build the dataset from the stores + reports, publish (OFFLINE)
 # ═══════════════════════════════════════════════════════════════════════════
 # The published file IS the API: its shape is documented in
@@ -2478,7 +2697,8 @@ def _doc_common(row: dict, rec: dict) -> dict:
             "pulled_at": rec.get("full_pulled_at"), "fields": rec.get("fields", {})}
 
 
-def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, cycle) -> dict:
+def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, cycle,
+                  today: Optional[date] = None) -> dict:
     by_number = {document_key(r.get("number", "")): r for r in store.values()}
     asr = {document_key(r.get("Application ID", "")): r for r in status_rows}
     invoices, qtrs = [], []
@@ -2525,13 +2745,14 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
                 for g, o in orgs.items()]
     scores = [{"program": program, **row} for name, program in SCORE_REPORTS.items()
               for row in reports.get(name, [])]
+    compliance = build_compliance(grants, invoices, qtrs, org_list, today or date.today())
     return {
         "schema": SCHEMA_VERSION, "generated": datetime.now(timezone.utc).isoformat(), "cycle": cycle,
         "grants": grants, "invoices": invoices, "qtrs": qtrs, "orgs": org_list,
         "financial": [normalise_financial_row(r) for r in reports.get("SHSO Financial Report", [])],
         "supervisors": reports.get("Supervisors Report", []), "scores": scores,
         "fain": drop_report_columns("FAIN Report", reports.get("FAIN Report", [])),
-        "legacy": legacy, "changes": changes,
+        "legacy": legacy, "changes": changes, "compliance": compliance,
     }
 
 

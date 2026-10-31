@@ -102,3 +102,28 @@ is missing from `v3/data/county_lookup.csv`) · `insurance` (`{year, policies:
 `{source, id, kind, field, old, new, from, to}`. `from` → `to` is the window the
 change happened in (the previous successful cycle → this cycle). Special `field`
 values: `__new__`, `__removed__`, and `__renamed__` (`old` → `new` number).
+
+## `compliance` (Compliance Center)
+
+Computed at build time, as of the build date. GGM is a mirror: an item disappears
+once GEARS shows it fixed. Each list holds items
+`{kind, guid, number, org, reason, since, due, days}`.
+
+| List | Rule |
+|---|---|
+| `late` | invoice / QTR still with the grantee (rank 0) and past its due date; `days` = days overdue |
+| `sent_back` | status `… Modifications Required`; `due` = the day after it was sent back; `days` = days the grantee has held it |
+| `waiting_shso` | invoice at Submitted / PC / PA / AP, or QTR submitted / in review; `days` = days at that step |
+| `delinquent` | grant status `Delinquent` (set by contract administration), with `contacts` |
+| `insurance` | a policy expiring within 45 / 30 / 15 / 7 days, or already expired; `tier` = `45`, `30`, `15`, `7` or `expired` |
+
+Due dates: invoice = the 7th of the month after the period; QTR = the 7th after
+the quarter ends (Q5, the final report, is treated as Q4). Nothing is due before
+`Agreement Executed`; periods that ended before execution are due 30 days after
+it. An amendment (from `Amendment Request In Process` to its execution) freezes
+everything, and anything that fell due inside it is due on the first 7th after.
+
+The build also annotates documents in place: `invoices[].due`,
+`invoices[].awaiting_payment` (status at PA or later and not paid, D-18),
+`qtrs[].due`, `held_days` on sent-back items, and `grants[].cycle` =
+`{started, submitted, executed, days_submit_to_execute}` from the Status History.

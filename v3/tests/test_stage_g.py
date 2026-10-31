@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 CONTRACT_KEYS = {"schema", "generated", "cycle", "grants", "invoices", "qtrs", "orgs", "financial",
-                 "supervisors", "scores", "fain", "legacy", "changes"}
+                 "supervisors", "scores", "fain", "legacy", "changes", "compliance"}
 INV_GUID = "aaaaaaaa-0000-0000-0000-000000000009"
 GRANT_GUID = "gggggggg-0000-0000-0000-000000000001"
 
