@@ -2244,6 +2244,94 @@ async def run_cycle(page: Page, now: datetime) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# DEEP PASS — every document once (about 7 hours), resumable
+# ═══════════════════════════════════════════════════════════════════════════
+# Every grant (register), invoice and QTR (AOT reports, which carry the URLs)
+# is read in full with its Status History; every organization once; the
+# annual reports once. Anything already stored with both parts is skipped, so
+# an interrupted run resumes where it stopped. The store is saved every
+# DEEP_SAVE_EVERY documents and before a session loss is re-raised.
+# Snapshots (the cycle's baseline) are written ONLY when the pass completes
+# with nothing outstanding -- until then the cycle refuses to run.
+
+DEEP_SAVE_EVERY = 25
+AOT_COLUMNS = {   # report -> (number column, kind)
+    "AOT RequisitionClaimsInvoices 2025": ("Invoice Number", "invoice"),
+    "AOT MonitoringReporting 2025": ("Report Number", "qtr"),
+}
+
+
+async def run_annual_reports(page: Page) -> list[str]:
+    done = []
+    for guid, name in ANNUAL_REPORTS:
+        write_csv(name, await scrape_report(page, guid, name))
+        done.append(name)
+    return done
+
+
+def deep_documents(register: list[dict], aot: dict[str, list[dict]]) -> list[dict]:
+    docs = [{"id": document_key(r.get("Grant Number", "")), "kind": "grant",
+             "status": r.get("Status", "").strip(), "url": r.get("Landing Page", ""),
+             "guid": r.get("Document GUID", "").strip().lower()} for r in register]
+    for name, rows in aot.items():
+        col, kind = AOT_COLUMNS[name]
+        for r in rows:
+            u = r.get("Document URL", "")
+            docs.append({"id": document_key(r.get(col, "")), "kind": kind,
+                         "status": r.get("Status", "").strip(), "url": u, "guid": guid_from_url(u)})
+    return [d for d in docs if d["id"] and d["url"]]
+
+
+async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
+    stamp = datetime.now(timezone.utc).isoformat()
+    await check_session(page)
+    reports = await _cycle_reports(page)
+    aot = {}
+    for guid, name in URL_REPORTS:
+        aot[name] = await scrape_report(page, guid, name)
+        write_csv(name, aot[name])
+    docs = deep_documents(reports["grant_register"], aot)
+
+    store, orgs = load_store(DOC_STORE), load_store(ORG_STORE)
+    todo = [d for d in docs if not (store.get(d["guid"], {}).get("has_full")
+                                    and store.get(d["guid"], {}).get("has_history"))]
+    print(f"[Deep] {len(docs)} documents, {len(docs) - len(todo)} already stored, {len(todo)} to read")
+    attempted, failed = 0, []
+    try:
+        for d in todo:
+            if limit is not None and attempted >= limit:
+                break
+            attempted += 1
+            doc = await fetch_document(page, d["id"], d["url"], {"full", "history"})
+            if doc is None:
+                failed.append(d["id"])
+                continue
+            upsert_doc(store, d["guid"], d["kind"], d["id"], d["status"], doc)
+            if attempted % DEEP_SAVE_EVERY == 0:
+                save_store(DOC_STORE, store)
+                print(f"[Deep] {attempted}/{len(todo)} read, {len(failed)} failed")
+    finally:
+        save_store(DOC_STORE, store)
+
+    if limit is None:   # a --limit trial skips the ~70 organizations and annual reports
+        for r in reports["grant_register"]:
+            g = r.get("Org GUID", "").strip().lower()
+            if g and g not in orgs:
+                orgs[g] = await fetch_org(page, g)
+        save_store(ORG_STORE, orgs)
+        await run_annual_reports(page)
+
+    complete = attempted == len(todo) and not failed
+    run_stage_g({"deep": True})
+    if complete:
+        _write_snapshots(reports)
+        write_cycle_status(state="ok", last_success=stamp, last_attempt=stamp, pulled=attempted,
+                           pending=[], events=0, message="deep pass complete")
+    print(f"[Deep] read {attempted - len(failed)}, failed {len(failed)}, complete={complete}")
+    return {"read": attempted - len(failed), "failed": failed, "complete": complete}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
@@ -3281,7 +3369,19 @@ def main() -> None:
                         help="Run one 30-minute change-driven cycle (needs --cdp). Outside 07:00-17:00 "
                              "Mon-Fri it records 'outside_hours' and exits without touching the browser.")
     parser.add_argument("--force", action="store_true", help="With --cycle: ignore the run window.")
+    parser.add_argument("--deep", action="store_true",
+                        help="First deep pass: read every document once (~7 h). Resumable. Needs --cdp.")
+    parser.add_argument("--limit", type=int, default=None, help="With --deep: read at most N documents (trial).")
+    parser.add_argument("--annual", action="store_true",
+                        help="Re-run only the Score Sheet and FAIN reports (fiscal-year review). Needs --cdp.")
     args = parser.parse_args()
+
+    if args.deep:
+        asyncio.run(main_async(lambda page: run_deep(page, args.limit)))
+        return
+    if args.annual:
+        asyncio.run(main_async(run_annual_reports))
+        return
 
     if args.cycle:
         sys.exit(run_cycle_cli(args.force))
