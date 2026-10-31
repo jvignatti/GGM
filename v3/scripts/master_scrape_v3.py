@@ -1693,6 +1693,34 @@ def parse_insurance(html: str) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# SENSITIVE FILTER — applied as each page is read, before anything is stored
+# ═══════════════════════════════════════════════════════════════════════════
+# Operator decision 2026-10-28: never keep the names, titles and hourly rates on
+# the application salary forms, nor UEI / EIN / FEIN / DUNS / vendor IDs.
+# Category totals stay. Field names seen live: txtUEINumber, GranteeIdentifierUEI,
+# EUINumber (invoices), VendorNumber.
+# Case-sensitive on purpose: "EIN" must not match words like "Reimbursement".
+SENSITIVE_NAME_RE = re.compile(r"UEI|EUI|FEIN|EIN(?![a-z])|DUNS|Duns|[Vv]endor")
+# A salary form is recognised by its per-person rate field; in that block only
+# totals survive (e.g. FICATotal, Grand Total, lblFedSalaries).
+SALARY_BLOCK_MARKER = "HourlyRate"
+
+
+def _keep_salary_field(name: str) -> bool:
+    return "Total" in name or name.startswith("lbl")
+
+
+def drop_sensitive(blocks: list[dict]) -> list[dict]:
+    out = []
+    for block in blocks:
+        fields = [f for f in block["fields"] if not SENSITIVE_NAME_RE.search(f["name"])]
+        if any(f["name"] == SALARY_BLOCK_MARKER for f in fields):
+            fields = [f for f in fields if _keep_salary_field(f["name"])]
+        out.append({**block, "fields": fields})
+    return out
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
