@@ -1878,6 +1878,95 @@ def upsert_doc(store: dict, guid: str, kind: str, number: str, status: str,
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# PULL RULES — when a document is opened again (operator rules, 2026-10-28)
+# ═══════════════════════════════════════════════════════════════════════════
+# Invoice / QTR:
+#   with the grantee (rank 0)  -> nothing to read yet
+#   reaches us (0 -> 1+)       -> open it once: numbers, comments, attachments
+#   PC -> PA -> AP             -> status only; PC -> PA is the "final" signal
+#   any step backwards         -> open again and keep following until done
+#   done (paid / complete)     -> one Status History pull, then frozen
+# Grant: any status change -> Status History; new, executed or renamed
+# (amendment) -> Status History + the whole document.
+# In the Application Status Report "Invoice Submitted" lasts about a second;
+# invoices usually appear already at PC review, so any rise out of rank 0
+# counts as "submitted to us".
+
+STATUS_RANK = {
+    "invoice": {
+        "invoice in process": 0,
+        "invoice modifications required": 0,
+        "invoice submitted": 1,
+        "invoice modifications submitted": 1,
+        "program coordinator in review": 2,
+        "program administrator in review": 3,
+        "accounts payable processing": 4,
+        "payment processed": 5,
+    },
+    "qtr": {
+        "progress report in process": 0,
+        "progress report modifications required": 0,
+        "progress report submitted": 1,
+        "progress report modifications submitted": 1,
+        "progress report in review": 2,
+        "progress report complete": 3,
+    },
+}
+
+
+def _rank(kind: str, status: str) -> int:
+    try:
+        return STATUS_RANK[kind][status.strip().lower()]
+    except KeyError:
+        raise ValueError(f"unknown {kind} status {status!r} -- add it to STATUS_RANK") from None
+
+
+def _is_done(kind: str, status: str) -> bool:
+    return status.strip().lower() in {s.lower() for s in DONE_STATES[kind]}
+
+
+def decide_pull(kind: str, prior: Optional[dict], status: str, renamed: bool = False) -> set[str]:
+    """Which parts to fetch for one document whose report row is new or changed:
+    a subset of {"full", "history"}."""
+    if kind == "grant":
+        if prior is None or renamed:
+            return {"history", "full"}
+        if prior.get("status", "").strip().lower() == status.strip().lower():
+            return set()
+        return {"history", "full"} if status.strip() == "Agreement Executed" else {"history"}
+
+    rank = _rank(kind, status)
+    if prior is None:
+        if _is_done(kind, status):
+            return {"full", "history"}
+        return {"full"} if rank >= 1 else set()
+    if prior.get("frozen"):
+        return set()
+    prior_status = prior.get("status", "")
+    if prior_status.strip().lower() == status.strip().lower():
+        return set()
+    prior_rank = _rank(kind, prior_status)
+    if _is_done(kind, status):
+        return {"history"} if prior.get("has_full") else {"full", "history"}
+    if rank < prior_rank or prior.get("following"):
+        return {"full"}
+    if prior_rank == 0 and rank >= 1:
+        return {"full"}
+    return set()
+
+
+def mark_following(record: dict, kind: str, status: str) -> None:
+    """Call before the record's status is updated: a step backwards starts
+    following the document; reaching its done state stops it."""
+    if kind == "grant":
+        return
+    if _is_done(kind, status):
+        record["following"] = False
+    elif record.get("status") and _rank(kind, status) < _rank(kind, record["status"]):
+        record["following"] = True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
