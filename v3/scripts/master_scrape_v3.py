@@ -1803,6 +1803,81 @@ async def fetch_org(page: Page, org_guid: str) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# DOCUMENT STORE — everything ever pulled, keyed on Document GUID
+# ═══════════════════════════════════════════════════════════════════════════
+# The grant number mutates on signature and on amendment (F-22, F-23); the GUID
+# never does (F-27). One record per GUID, the number's history kept.
+# Merge, never replace: a re-fetch overwrites only the parts it pulled, and a
+# store file is never written smaller than the one on disk.
+
+DOC_STORE = OUTPUT_DIR / "doc_store.json"
+ORG_STORE = OUTPUT_DIR / "org_store.json"
+DONE_STATES = {
+    "grant": {"Agreement Executed", "Application Denied", "Amendment Request Cancelled"},
+    "invoice": {"Payment Processed"},
+    "qtr": {"Progress Report Complete"},
+}
+FETCHED_PARTS = ("fields", "blocks", "attachments", "history")
+
+
+def guid_from_url(url: str) -> str:
+    m_ = re.search(r"documentGUID=([0-9A-Fa-f-]{36})", url or "")
+    return m_.group(1).lower() if m_ else ""
+
+
+def load_store(path: Path) -> dict:
+    if not Path(path).exists():
+        return {}
+    with Path(path).open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_store(path: Path, store: dict) -> None:
+    path = Path(path)
+    on_disk = load_store(path)
+    if len(store) < len(on_disk):
+        raise ValueError(f"{path.name}: store would shrink from {len(on_disk)} to {len(store)} records")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(store, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def upsert_doc(store: dict, guid: str, kind: str, number: str, status: str,
+               fetched: Optional[dict]) -> dict:
+    """Create or update one document record. Keys this function does not own
+    (e.g. the pull rules' `following`) are left untouched."""
+    key = guid.strip().lower()
+    rec = store.setdefault(key, {"guid": key, "kind": kind, "number_history": []})
+    number = number.strip()
+    if not rec["number_history"] or rec["number_history"][-1] != number:
+        rec["number_history"].append(number)
+    rec["number"] = number
+    status = status.strip()
+    if rec.get("status") != status:
+        rec["status_seen_at"] = datetime.now(timezone.utc).isoformat()
+    rec["status"] = status
+    if fetched:
+        for part in FETCHED_PARTS:
+            if part in fetched:
+                rec[part] = fetched[part]
+        if "fields" in fetched:
+            rec["has_full"] = True
+            rec["full_pulled_at"] = fetched.get("pulled_at")
+        if "history" in fetched:
+            rec["has_history"] = True
+            rec["history_pulled_at"] = fetched.get("pulled_at")
+        if fetched.get("url"):
+            rec["url"] = fetched["url"]
+    rec.setdefault("has_full", False)
+    rec.setdefault("has_history", False)
+    # Grants never freeze: an executed grant can still be amended.
+    rec["frozen"] = (kind != "grant" and status in DONE_STATES[kind] and rec["has_history"])
+    return rec
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
