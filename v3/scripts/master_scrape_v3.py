@@ -1967,6 +1967,95 @@ def mark_following(record: dict, kind: str, status: str) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# CHANGE LOG — append-only record of every field that moved, with its window
+# ═══════════════════════════════════════════════════════════════════════════
+# The portal gives no change timestamps. Each change is dated by the cycle that
+# saw it: "changed between <last successful cycle> and <this cycle>", so to
+# within 30 minutes. The dashboard's "what changed" reads this file; GGM keeps
+# no other state about it (it is a mirror of GEARS, not a workflow tool).
+
+CHANGE_LOG = OUTPUT_DIR / "change_log.jsonl"
+CYCLE_STATUS = OUTPUT_DIR / "cycle_status.json"
+IGNORED_CHANGE_COLUMNS = {"Days In Current Status", "Days in Status", "Document URL"}
+
+
+def _keyed(rows: list[dict], key: str) -> dict[str, dict]:
+    """Key rows on `key`; an id that repeats (Status Report steps, multi-row
+    financial lines) gets '#<n>' from its second occurrence, by position."""
+    seen: dict[str, int] = {}
+    out = {}
+    for r in rows:
+        base = document_key(str(r.get(key, "")))
+        if not base:
+            continue
+        seen[base] = seen.get(base, 0) + 1
+        out[base if seen[base] == 1 else f"{base}#{seen[base]}"] = r
+    return out
+
+
+def change_events(source: str, current_rows: list[dict], prior_rows: list[dict],
+                  key: str, window: tuple[str, str]) -> list[dict]:
+    cur, old = _keyed(current_rows, key), _keyed(prior_rows, key)
+    frm, to = window
+
+    def event(doc_id, field, before, after):
+        return {"source": source, "id": doc_id, "kind": classify_kind(doc_id.split("#")[0]),
+                "field": field, "old": before, "new": after, "from": frm, "to": to}
+
+    events = []
+    for doc_id, r in cur.items():
+        p = old.get(doc_id)
+        if p is None:
+            events.append(event(doc_id, "__new__", "", ""))
+            continue
+        for field in [k for k in r if k not in IGNORED_CHANGE_COLUMNS]:
+            a, b = str(p.get(field, "")).strip(), str(r.get(field, "")).strip()
+            if a != b:
+                events.append(event(doc_id, field, a, b))
+    events += [event(doc_id, "__removed__", "", "") for doc_id in old if doc_id not in cur]
+    return events
+
+
+RENAME_SUFFIX_RE = re.compile(r"^-(?:(?:GR|LU|MU)\d+(?:-\d+)?|\d+)$")
+
+
+def pair_renames(events: list[dict]) -> list[dict]:
+    """A grant number grows on signature ('…-00023' -> '…-00023-GR2182') and on
+    amendment ('…-GR2007' -> '…-GR2007-1'). The reports carry no GUID, so the
+    diff sees a removed row and a new row. Pair each removed id with the single
+    new id that extends it by such a suffix, as one '__renamed__' event."""
+    removed = [e for e in events if e["field"] == "__removed__"]
+    new = [e for e in events if e["field"] == "__new__"]
+    paired: set[int] = set()
+    renames = []
+    for r in removed:
+        hits = [n for n in new if id(n) not in paired
+                and n["id"].startswith(r["id"]) and RENAME_SUFFIX_RE.match(n["id"][len(r["id"]):])]
+        if len(hits) == 1:
+            n = hits[0]
+            paired |= {id(r), id(n)}
+            renames.append({**n, "field": "__renamed__", "old": r["id"], "new": n["id"]})
+    return [e for e in events if id(e) not in paired] + renames
+
+
+def append_events(events: list[dict]) -> int:
+    if not events:
+        return 0
+    CHANGE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with CHANGE_LOG.open("a", encoding="utf-8") as f:
+        for e in events:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    return len(events)
+
+
+def last_cycle_at() -> Optional[str]:
+    if not CYCLE_STATUS.exists():
+        return None
+    with CYCLE_STATUS.open("r", encoding="utf-8") as f:
+        return json.load(f).get("last_success")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
