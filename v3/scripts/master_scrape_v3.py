@@ -1721,6 +1721,88 @@ def drop_sensitive(blocks: list[dict]) -> list[dict]:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# DOCUMENT FETCH — open one document and read the pages its pull calls for
+# ═══════════════════════════════════════════════════════════════════════════
+# >>> ONE DOCUMENT AT A TIME <<<  (D-17)
+# Status History, Modification Summary and Attachments carry no documentGUID:
+# they render whichever document the session opened last. So: open the
+# landing page (sets the session's document), read the pages straight after,
+# and keep a page only if #docAuxNavTopperLink names the document we opened.
+# A mismatch discards the whole document; it is retried once, then left for
+# the next cycle. Replaces SHSO/scripts/_probe/hist_cdp.py and fr_cdp.py.
+# The script only reads: the Modification Summary's SaveReview form is never
+# submitted.
+
+DOC_SETTLE = 1.5   # seconds after each navigation, as in the live probes
+SESSION_PAGES = {
+    "history": "/DocumentFramework/DocumentStatusHistory",
+    "modsum": "/DocumentFramework/DocumentModificationSummary",
+    "attachments": "/DocumentFramework/DocumentAttachments",
+}
+ORG_PAGE_URL = BASE_URL + "/Organization/Index?keyID={guid}&sym=A0DA938A-3AB2-40A8-93A2-BAFC33FD51F3"
+INSURANCE_URL = (BASE_URL + "/DocumentFramework/OrganizationDetails?omnGUID=d5ce192e-6b43-4903-9d80-82161032558e"
+                 "&pgeGUID=154011be-4e7b-44cf-935c-dcbb6cdfb168&sym=a0da938a-3ab2-40a8-93a2-bafc33fd51f3&keyID={guid}")
+
+
+class SessionExpired(Exception):
+    """The portal redirected to its login page: the operator's session is gone."""
+
+
+async def _open(page: Page, url: str) -> str:
+    await page.goto(url, timeout=PAGE_TIMEOUT)
+    await asyncio.sleep(DOC_SETTLE)
+    if "IGXLogin" in page.url:
+        raise SessionExpired(f"redirected to login while opening {url}")
+    return await page.content()
+
+
+async def _fetch_once(page: Page, number: str, url: str, parts: set[str]) -> Optional[dict]:
+    want = document_key(number)
+    await _open(page, url)   # sets the session's current document
+    doc: dict = {"number": number, "url": url,
+                 "pulled_at": datetime.now(timezone.utc).isoformat()}
+    reads = []
+    if "full" in parts:
+        reads += [("modsum", parse_mod_summary), ("attachments", count_attachments)]
+    if "history" in parts:
+        reads.append(("history", parse_status_history))
+    for key, parser in reads:
+        parsed = parser(await _open(page, BASE_URL + SESSION_PAGES[key]))
+        if document_key(parsed["doc"]) != want:
+            print(f"[Fetch] {number}: {key} page shows {parsed['doc']!r} -- context mismatch, discarded")
+            return None
+        if key == "modsum":
+            blocks = drop_sensitive(parsed["blocks"])
+            doc["blocks"] = blocks
+            doc["fields"] = fields_to_dict(blocks)
+        elif key == "attachments":
+            doc["attachments"] = parsed["count"]
+        else:
+            doc["history"] = parsed["steps"]
+    return doc
+
+
+async def fetch_document(page: Page, number: str, url: str, parts: set[str]) -> Optional[dict]:
+    """Read the requested parts of one document ("full" = Modification Summary +
+    attachment count; "history" = Status History). Returns None when the
+    session context could not be confirmed after one retry."""
+    for _ in range(2):
+        doc = await _fetch_once(page, number, url, parts)
+        if doc is not None:
+            return doc
+    return None
+
+
+async def fetch_org(page: Page, org_guid: str) -> dict:
+    """Organization name/address and insurance dates. Both URLs are
+    self-addressing (keyID), so no session-context check is needed."""
+    org = parse_org_page(await _open(page, ORG_PAGE_URL.format(guid=org_guid)))
+    insurance = parse_insurance(await _open(page, INSURANCE_URL.format(guid=org_guid)))
+    return {"org": org, "insurance": insurance,
+            "checked_at": datetime.now(timezone.utc).isoformat()}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
@@ -2655,9 +2737,8 @@ async def run_pipeline(
         run_stage_g(stage_ok)
 
 
-async def main_async(
-    stages: str, prior_register_override: Optional[str], commit_snapshot: bool = False
-) -> None:
+async def main_async(job) -> None:
+    """Attach to the operator's logged-in browser over CDP and run `job(page)`."""
     async with async_playwright() as playwright:
         try:
             browser = await playwright.chromium.connect_over_cdp(CDP_URL)
@@ -2674,7 +2755,20 @@ async def main_async(
         page = context.pages[0] if context.pages else await context.new_page()
         print(f"Attached via CDP to existing browser. Starting page: {page.url}")
 
-        await run_pipeline(page, stages, prior_register_override, commit_snapshot)
+        await job(page)
+
+
+async def probe_doc(page: Page, url: str) -> None:
+    """Debug: read one document fully and print counts only (no values)."""
+    s = BeautifulSoup(await _open(page, url), "html.parser")
+    number = s.find(id="docAuxNavTopperLink").get_text(strip=True)
+    doc = await fetch_document(page, number, url, {"full", "history"})
+    if doc is None:
+        print(f"[Probe] {number}: context mismatch after retry")
+        return
+    print(f"[Probe] {number}: blocks={len(doc['blocks'])} fields={len(doc['fields'])} "
+          f"history={len(doc['history'])} attachments={doc['attachments']} "
+          f"salary-people-dropped={'HourlyRate' not in doc['fields']}")
 
 
 def main() -> None:
@@ -2715,7 +2809,13 @@ def main() -> None:
              "False: the snapshot must not advance until the run that consumed the plan has "
              "actually succeeded, so pass this only at the end of a successful run.",
     )
+    parser.add_argument("--probe-doc", default=None, metavar="URL",
+                        help="Debug: read one document (landing-page URL) and print counts. Needs --cdp.")
     args = parser.parse_args()
+
+    if args.probe_doc:
+        asyncio.run(main_async(lambda page: probe_doc(page, args.probe_doc)))
+        return
 
     stages = args.stages.strip().lower()
     if not stages or set(stages) - {"a", "b", "c", "2", "d", "g"}:
@@ -2737,7 +2837,7 @@ def main() -> None:
         print("Run: py master_scrape_v3.py --cdp")
         sys.exit(1)
 
-    asyncio.run(main_async(stages, args.prior_register, args.commit_snapshot))
+    asyncio.run(main_async(lambda page: run_pipeline(page, stages, args.prior_register, args.commit_snapshot)))
 
 
 def run_offline_stages(
