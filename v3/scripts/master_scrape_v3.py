@@ -2056,6 +2056,194 @@ def last_cycle_at() -> Optional[str]:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# CYCLE — the 30-minute run (07:00-17:00, Monday-Friday)
+# ═══════════════════════════════════════════════════════════════════════════
+#   session check -> cycle reports + Application Search -> diff vs snapshots
+#   -> pull rules per changed document -> AOT URL lookup only if needed
+#   -> fetch those documents, one at a time -> new organizations + one
+#   insurance refresh -> publish (gated) -> snapshots advance, events appended
+# A failure or expired session publishes nothing and advances nothing; the
+# next cycle sees the same differences and does the same work again.
+
+SNAPSHOT_DIR = OUTPUT_DIR / "snapshots"
+CYCLE_KEYS = {   # report -> the column that identifies a row
+    "Application Status Report SHSO": "Application ID",
+    "Status Report": "Application ID",
+    "SHSO Financial Report": "Document Name",
+    "Supervisors Report": "Document Name",
+    "grant_register": "Grant Number",
+}
+URL_KEYS = {"AOT RequisitionClaimsInvoices 2025": "Invoice Number",
+            "AOT MonitoringReporting 2025": "Report Number"}
+RUN_DAYS = range(0, 5)            # Monday..Friday
+RUN_START, RUN_END = (7, 0), (17, 0)
+INSURANCE_REFRESH_DAYS = 7
+
+
+def in_run_window(now: datetime) -> bool:
+    return now.weekday() in RUN_DAYS and RUN_START <= (now.hour, now.minute) <= RUN_END
+
+
+def write_cycle_status(**fields) -> dict:
+    status = {}
+    if CYCLE_STATUS.exists():
+        with CYCLE_STATUS.open("r", encoding="utf-8") as f:
+            status = json.load(f)
+    status.update(fields)
+    CYCLE_STATUS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CYCLE_STATUS.with_name(".cycle_status.json.tmp")
+    tmp.write_text(json.dumps(status, indent=2), encoding="utf-8")
+    os.replace(tmp, CYCLE_STATUS)
+    return status
+
+
+def _read_snapshot(name: str) -> Optional[list[dict]]:
+    path = SNAPSHOT_DIR / f"{name}.csv"
+    return read_csv_rows(path) if path.exists() else None
+
+
+def _write_snapshots(reports: dict[str, list[dict]]) -> None:
+    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    for name, rows in reports.items():
+        headers = list(rows[0].keys()) if rows else []
+        tmp = SNAPSHOT_DIR / f".{name}.csv.tmp"
+        with tmp.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=headers)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(tmp, SNAPSHOT_DIR / f"{name}.csv")
+
+
+async def check_session(page: Page) -> None:
+    await _open(page, BASE_URL + "/Dashboard?InMobile=False")
+
+
+async def _cycle_reports(page: Page) -> dict[str, list[dict]]:
+    reports = {}
+    for guid, name in CYCLE_REPORTS:
+        rows = await scrape_report(page, guid, name)
+        write_csv(name, rows)
+        reports[name] = rows
+    reports["grant_register"] = await run_stage_b(page)
+    return reports
+
+
+def plan_pulls(status_rows: list[dict], changed_ids: set[str], renamed: dict[str, str],
+               store: dict, register: list[dict], pending: list[dict]) -> list[dict]:
+    """Work items {id, kind, status, parts, guid, url} for the changed rows of the
+    Application Status Report, plus last cycle's pending items."""
+    by_number = {document_key(r.get("number", "")): g for g, r in store.items()}
+    reg = {document_key(r.get("Grant Number", "")): r for r in register}
+    work, seen = [], set()
+    for row in status_rows:
+        num = document_key(row.get("Application ID", ""))
+        if num not in changed_ids:
+            continue
+        kind, status = classify_kind(num), row.get("Status", "").strip()
+        guid = by_number.get(num) or by_number.get(renamed.get(num, ""), "")
+        url = ""
+        if kind == "grant" and num in reg:
+            guid = reg[num].get("Document GUID", "").strip().lower() or guid
+            url = reg[num].get("Landing Page", "")
+        prior = store.get(guid) if guid else None
+        try:
+            parts = decide_pull(kind, prior, status, renamed=num in renamed)
+        except ValueError as exc:
+            print(f"[Cycle] WARNING: {exc} -- reading {num} in full")
+            parts = {"full", "history"}
+        if prior is not None:
+            mark_following(prior, kind, status)
+            if not parts:
+                upsert_doc(store, guid, kind, num, status, None)
+        if parts:
+            work.append({"id": num, "kind": kind, "status": status, "parts": sorted(parts),
+                         "guid": guid, "url": url or (prior or {}).get("url", "")})
+            seen.add(num)
+    status_by_id = {document_key(r.get("Application ID", "")): r.get("Status", "").strip() for r in status_rows}
+    for item in pending:
+        if item["id"] not in seen:
+            work.append({"guid": "", "url": "", **item,
+                         "status": status_by_id.get(item["id"], item.get("status", ""))})
+    return work
+
+
+async def _resolve_urls(page: Page, work: list[dict]) -> None:
+    needs = {k for k in ("invoice", "qtr") if any(w["kind"] == k and not w["url"] for w in work)}
+    urls = {}
+    for guid, name in URL_REPORTS:
+        kind = "invoice" if "Requisition" in name else "qtr"
+        if kind in needs:
+            for r in await scrape_report(page, guid, name):
+                urls[document_key(r.get(URL_KEYS[name], ""))] = r.get("Document URL", "")
+    for w in work:
+        if not w["url"]:
+            w["url"] = urls.get(w["id"], "")
+
+
+async def _refresh_orgs(page: Page, register: list[dict], orgs: dict, now: datetime) -> int:
+    fetched = 0
+    for r in register:
+        g = r.get("Org GUID", "").strip().lower()
+        if g and g not in orgs:
+            orgs[g] = await fetch_org(page, g)
+            fetched += 1
+    if orgs:
+        oldest = min(orgs, key=lambda g: orgs[g].get("checked_at", ""))
+        checked = orgs[oldest].get("checked_at", "")
+        if not checked or (now.astimezone(timezone.utc) - datetime.fromisoformat(checked)).days >= INSURANCE_REFRESH_DAYS:
+            orgs[oldest] = await fetch_org(page, oldest)
+            fetched += 1
+    return fetched
+
+
+async def run_cycle(page: Page, now: datetime) -> dict:
+    stamp = now.astimezone(timezone.utc).isoformat()
+    prior_status = write_cycle_status(last_attempt=stamp)
+    window = (last_cycle_at() or "unknown", stamp)
+    try:
+        if _read_snapshot("Application Status Report SHSO") is None:
+            raise RuntimeError("no snapshot yet -- run the first deep pass (--deep) before cycles")
+        await check_session(page)
+        reports = await _cycle_reports(page)
+        events = []
+        for name, rows in reports.items():
+            events += pair_renames(change_events(name, rows, _read_snapshot(name) or [], CYCLE_KEYS[name], window))
+        status_events = [e for e in events if e["source"] == "Application Status Report SHSO"]
+        changed = {e["id"].split("#")[0] for e in status_events if e["field"] != "__removed__"}
+        renamed = {e["new"]: e["old"] for e in status_events if e["field"] == "__renamed__"}
+
+        store, orgs = load_store(DOC_STORE), load_store(ORG_STORE)
+        work = plan_pulls(reports["Application Status Report SHSO"], changed, renamed, store,
+                          reports["grant_register"], prior_status.get("pending", []))
+        if work:
+            await _resolve_urls(page, work)
+        pending, pulled = [], 0
+        for w in work:
+            doc = await fetch_document(page, w["id"], w["url"], set(w["parts"])) if w["url"] else None
+            if doc is None:
+                pending.append({k: w[k] for k in ("id", "kind", "parts")})
+                continue
+            upsert_doc(store, w["guid"] or guid_from_url(w["url"]), w["kind"], w["id"], w["status"], doc)
+            pulled += 1
+        org_fetches = await _refresh_orgs(page, reports["grant_register"], orgs, now)
+        save_store(DOC_STORE, store)
+        save_store(ORG_STORE, orgs)
+
+        if events or pulled or org_fetches:
+            run_stage_g({"cycle": True})
+        _write_snapshots(reports)
+        append_events(events)
+        state = "ok" if (events or pulled) else "quiet"
+        return write_cycle_status(state=state, last_success=stamp, pulled=pulled, pending=pending,
+                                  events=len(events), message="")
+    except SessionExpired as exc:
+        return write_cycle_status(state="session_expired", message=f"{exc} -- log in again")
+    except Exception as exc:
+        write_cycle_status(state="failed", message=f"{type(exc).__name__}: {exc}")
+        raise
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
 # Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
@@ -3011,6 +3199,31 @@ async def main_async(job) -> None:
         await job(page)
 
 
+def run_cycle_cli(force: bool) -> int:
+    """Exit codes for the scheduler: 0 ok/quiet/outside hours, 2 session expired
+    or browser not running, 1 any other failure."""
+    now = datetime.now()
+    if not force and not in_run_window(now):
+        write_cycle_status(state="outside_hours", last_attempt=now.astimezone(timezone.utc).isoformat())
+        return 0
+    result: dict = {}
+
+    async def job(page):
+        result.update(await run_cycle(page, now))
+    try:
+        asyncio.run(main_async(job))
+    except SystemExit:   # main_async exits when the CDP browser is not running
+        write_cycle_status(state="session_expired", last_attempt=now.astimezone(timezone.utc).isoformat(),
+                           message="browser not running -- start it and log in")
+        return 2
+    except Exception as exc:
+        print(f"[Cycle] FAILED: {type(exc).__name__}: {exc}")
+        return 1
+    print(f"[Cycle] {result.get('state')}: pulled={result.get('pulled')} events={result.get('events')} "
+          f"pending={len(result.get('pending', []))} {result.get('message', '')}")
+    return 2 if result.get("state") == "session_expired" else 0
+
+
 async def probe_doc(page: Page, url: str) -> None:
     """Debug: read one document fully and print counts only (no values)."""
     s = BeautifulSoup(await _open(page, url), "html.parser")
@@ -3064,7 +3277,14 @@ def main() -> None:
     )
     parser.add_argument("--probe-doc", default=None, metavar="URL",
                         help="Debug: read one document (landing-page URL) and print counts. Needs --cdp.")
+    parser.add_argument("--cycle", action="store_true",
+                        help="Run one 30-minute change-driven cycle (needs --cdp). Outside 07:00-17:00 "
+                             "Mon-Fri it records 'outside_hours' and exits without touching the browser.")
+    parser.add_argument("--force", action="store_true", help="With --cycle: ignore the run window.")
     args = parser.parse_args()
+
+    if args.cycle:
+        sys.exit(run_cycle_cli(args.force))
 
     if args.probe_doc:
         asyncio.run(main_async(lambda page: probe_doc(page, args.probe_doc)))
