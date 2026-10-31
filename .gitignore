@@ -29,3 +29,13 @@ __pycache__/
 # Local editor / OS
 .DS_Store
 Thumbs.db
+
+# v3 forced-API runtime state (real data, never commit)
+v3/data/*.jsonl
+v3/data/snapshots/
+v3/data/v2_inputs/
+v3/data/legacy/
+v3/scripts/_profile_user/
+.superpowers/
+# Static, non-sensitive lookup table: committed on purpose
+!v3/data/county_lookup.csv
