@@ -69,16 +69,14 @@ merge/publish/gating logic can be built and tested now.
 VERIFIED FACTS about the ReportBuilder reports (recorded here so nobody
 re-derives them by re-scraping and diffing):
   - The AOT reports (AOT MonitoringReporting 2025, AOT
-    RequisitionClaimsInvoices 2025) are fully redundant with the
-    Application Status Report: identical 1127 invoice keys, identical
-    399 report keys, zero rows unique to either side, zero status
-    disagreements between them. They can be dropped from the normal run.
-  - ReportBuilder grids carry NO document links at all (zero
-    documentGUID anchors anywhere in any of the 7 reports; the only
-    anchors present are href="#" sort headers on the column titles). An
-    invoice or QTR document's URL must therefore be derived from its
-    PARENT GRANT's landing page (via the grant register, Stage B), never
-    from any ReportBuilder report.
+    RequisitionClaimsInvoices 2025) match the Application Status Report
+    in content (same keys, same statuses), BUT they are the only reports
+    whose rows carry a documentGUID link (F-69). They are therefore the
+    only source of invoice and QTR URLs and run whenever an invoice or
+    QTR changed (URL_REPORTS). parse_kendo_grid keeps each row's link in
+    a "Document URL" column.
+  - The Application Status Report and SHSO Financial Report carry no
+    document links.
 """
 
 import argparse
@@ -104,7 +102,14 @@ BASE_URL = "https://grants.vermont.gov"
 # "connect ECONNREFUSED ::1:9222" even though the browser is running fine.
 CDP_URL = "http://127.0.0.1:9222"
 
-OUTPUT_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\GGM\GGM\v3\data")
+# Every path resolves from this file, never from a machine layout: the script must
+# run unchanged on the operator's laptop and, later, on a server.
+V3_ROOT = Path(__file__).resolve().parents[1]   # v3/
+OUTPUT_DIR = V3_ROOT / "data"
+LEGACY_JSON = OUTPUT_DIR / "legacy" / "old_gears_data.json"   # FY19-FY24, read-only, copied once
+# Inputs still produced by the v2 pipeline until Stage G builds from the document
+# store. Copied once by hand; git-ignored. Removed when Stage G stops reading them.
+V2_INPUTS = OUTPUT_DIR / "v2_inputs"
 
 PAGE_TIMEOUT = 25_000   # ms — Playwright wait/locator timeout
 NAV_PAUSE = 3.0          # seconds — settle time after navigation / Search
@@ -115,19 +120,59 @@ CONCURRENCY = 5          # reserved for later stages (B..G) — NOT used in Stag
                          # once. This is a hard requirement — do not parallelize
                          # Stage A regardless of CONCURRENCY's value.
 
-# The 7 ReportBuilder (Kendo grid) reports this stage scrapes.
-REPORTS = [
-    ("e127fabb-2968-4ba7-8f08-2c1836922b92", "AOT MonitoringReporting 2025"),
-    ("e2cc3bec-e30d-46fb-a3ef-8f9dc254c6f5", "AOT RequisitionClaimsInvoices 2025"),
-    ("fd3132e6-4488-4dd1-959f-8a007e4d06d6", "SHSO Financial Report"),
+# ReportBuilder (Kendo grid) reports, grouped by when they run.
+# ⚠ The Organization Details Report is deliberately absent: it carries FEIN, DUNS
+# and vendor IDs. The operator merges those by hand; the script never pulls it.
+CYCLE_REPORTS = [   # every 30-minute cycle -- the change signal
     ("dad180e9-a932-440d-904b-88e342ae3eb3", "Application Status Report SHSO"),
     ("1f31100c-6611-4c5f-a611-1f90f7a2f734", "Status Report"),
-    ("cfc9c1b0-1ee6-4759-9a8d-d023f60146f7", "Organization Details Report"),
+    ("fd3132e6-4488-4dd1-959f-8a007e4d06d6", "SHSO Financial Report"),
     ("8f93cd85-22c7-485a-979f-07ecec53762d", "Supervisors Report"),
 ]
+URL_REPORTS = [     # only when an invoice / QTR changed -- the only source of their URLs (F-69)
+    ("e2cc3bec-e30d-46fb-a3ef-8f9dc254c6f5", "AOT RequisitionClaimsInvoices 2025"),
+    ("e127fabb-2968-4ba7-8f08-2c1836922b92", "AOT MonitoringReporting 2025"),
+]
+ANNUAL_REPORTS = [  # once per fiscal-year review (D-22, D-24)
+    ("ae3c2a8d-7ede-4053-b7c6-19dc6159ba0f", "DRE Score Sheet Report"),
+    ("3c101543-3a80-46c2-9356-e3cc1653f219", "EE Score Sheet Report"),
+    ("3ee2f11d-5181-4dd8-9657-6e90405b33ae", "TRCC-Education Score Sheet Report"),
+    ("4fed20d1-7f88-456e-b49c-4375cb89c9da", "FAIN Report"),
+]
+# Columns dropped from a report before anything is returned or written.
+REPORT_DROP_COLUMNS = {
+    "FAIN Report": {"UEI/DUNS Number", "STARS Vendor Number", "Vision Vendor ID"},
+}
 
 
 # ── PURE PARSER (no I/O — testable offline against saved HTML dumps) ──────
+def _absolute_url(href: str) -> str:
+    """Portal anchors are relative ('../DocumentFramework?...' or '/Document...')."""
+    href = href.strip()
+    if href.startswith("http"):
+        return href
+    return BASE_URL + "/" + href.lstrip("./")
+
+
+def check_aot_alignment(name: str, rows: list[dict]) -> None:
+    """Fail loudly if an AOT report's cells landed under the wrong headers.
+    Seen in the 2026-08-26 AOT MonitoringReporting extract: 'Organization' held
+    the status and 'Status' held the year. A status is never a 4-digit year, and
+    an organization name never starts like a document status."""
+    for row in rows:
+        status = str(row.get("Status", "")).strip()
+        org = str(row.get("Organization", "")).strip()
+        if re.fullmatch(r"\d{4}", status) or re.match(r"(Progress Report|Invoice|Payment)", org):
+            raise ValueError(f"[{name}] column misalignment: Status={status!r} Organization={org!r} "
+                             f"-- headers no longer match cells; refusing to map")
+
+
+def drop_report_columns(name: str, rows: list[dict]) -> list[dict]:
+    """Remove sensitive columns (REPORT_DROP_COLUMNS) before a report leaves memory."""
+    drop = REPORT_DROP_COLUMNS.get(name, set())
+    return [{k: v for k, v in r.items() if k not in drop} for r in rows] if drop else rows
+
+
 def parse_kendo_grid(html: str) -> tuple[list[str], list[dict], int]:
     """Parse a ReportBuilder Kendo grid results page.
 
@@ -167,13 +212,16 @@ def parse_kendo_grid(html: str) -> tuple[list[str], list[dict], int]:
         if not cells:
             continue  # skip stray rows with no data cells (e.g. "no records" banner)
         values = [td.get_text(strip=True) for td in cells]
+        link = tr.select_one("a[href*=documentGUID]")
         if len(values) != len(headers):
             raise ValueError(
                 f"parse_kendo_grid: row has {len(values)} cells but there are "
                 f"{len(headers)} headers — refusing to misalign data "
                 f"(headers={headers!r}, row={values!r})"
             )
-        rows.append(dict(zip(headers, values)))
+        row = dict(zip(headers, values))
+        row["Document URL"] = _absolute_url(link.get("href", "")) if link else ""
+        rows.append(row)
 
     pager = soup.select_one("span.k-pager-info")
     if pager is None:
@@ -298,7 +346,7 @@ async def click_next_page(page: Page) -> bool:
     return True
 
 
-async def scrape_report(page: Page, guid: str, name: str) -> list[dict]:
+async def _scrape_report_raw(page: Page, guid: str, name: str) -> list[dict]:
     """Scrape one ReportBuilder report to completion (all rows, verified against the pager total)."""
     url = f"{BASE_URL}/ReportBuilder/Report?stringGUID={guid}"
     print(f"[{name}] navigating -> {url}")
@@ -365,6 +413,14 @@ async def scrape_report(page: Page, guid: str, name: str) -> list[dict]:
     return all_rows
 
 
+async def scrape_report(page: Page, guid: str, name: str) -> list[dict]:
+    """Scrape one report, then guard it: AOT column alignment, sensitive columns dropped."""
+    rows = await _scrape_report_raw(page, guid, name)
+    if name in {n for _, n in URL_REPORTS}:
+        check_aot_alignment(name, rows)
+    return drop_report_columns(name, rows)
+
+
 def _assert_total(name: str, rows: list[dict], total: int) -> None:
     if len(rows) != total:
         raise RuntimeError(
@@ -383,8 +439,8 @@ def write_csv(name: str, rows: list[dict]) -> Path:
     return out_path
 
 
-async def run_stage_a(page: Page) -> dict[str, list[dict]]:
-    """Scrape all 7 ReportBuilder reports, STRICTLY SEQUENTIALLY, one page at a time.
+async def run_stage_a(page: Page, reports: list[tuple[str, str]]) -> dict[str, list[dict]]:
+    """Scrape the given ReportBuilder reports, STRICTLY SEQUENTIALLY, one page at a time.
 
     Failures are collected (not raised inline) and ALL failed reports are
     retried once at the very end, per spec.
@@ -392,7 +448,7 @@ async def run_stage_a(page: Page) -> dict[str, list[dict]]:
     results: dict[str, list[dict]] = {}
     failed: list[tuple[str, str]] = []
 
-    for guid, name in REPORTS:
+    for guid, name in reports:
         try:
             results[name] = await scrape_report(page, guid, name)
         except Exception as exc:
@@ -1516,20 +1572,15 @@ def write_stage_d_outputs(results: list[dict], failures: list[dict]) -> tuple[Pa
 # ═══════════════════════════════════════════════════════════════════════════
 # STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
 # ═══════════════════════════════════════════════════════════════════════════
-# A portal scrape may be running concurrently in the production folder while
-# this stage runs. Stage G touches NOTHING under
-# C:\Users\JC\Desktop\SOV\SHSO\scripts\ -- it only reads from it.
-
-PROD_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\scripts")
-TEST_V2_DIR = Path(r"C:\Users\JC\Desktop\SOV\SHSO\GGM\GGM\test_v2")
-V3_ROOT = OUTPUT_DIR.parent  # v3/  (OUTPUT_DIR is v3/data)
+# Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
+# read from V2_INPUTS (a one-time copy) until Stage G builds from the stores.
 
 # Financial_Reimbursement_Detail.csv is being actively rewritten by the
 # concurrent production scrape. Read it defensively; fall back to a known-good
 # dated baseline snapshot if it's missing, unreadable, or looks mid-rewrite
 # (suspiciously short compared to the baseline's 377 rows).
-FR_DETAIL_PRIMARY = PROD_DIR / "Financial_Reimbursement_Detail.csv"
-FR_DETAIL_BASELINE = PROD_DIR / "_fr_baseline" / "Financial_Reimbursement_Detail_2026-06-26.csv"
+FR_DETAIL_PRIMARY = V2_INPUTS / "Financial_Reimbursement_Detail.csv"
+FR_DETAIL_BASELINE = V2_INPUTS / "_fr_baseline" / "Financial_Reimbursement_Detail_2026-06-26.csv"
 FR_DETAIL_MIN_ROWS = 200  # baseline has 377; anything much shorter looks truncated mid-write
 
 FIN_MONTHS = ["October", "November", "December", "January", "February", "March",
@@ -2138,7 +2189,7 @@ def merge_legacy(merged: dict) -> dict:
     New data always wins on conflict (a matching key is left untouched, only
     counted). Mirrors the production reference (merge_json_v2.py) exactly:
     same five sections, same join keys."""
-    old_json_path = PROD_DIR / "old_gears_data.json"
+    old_json_path = LEGACY_JSON
     if not old_json_path.exists():
         print(f"[Stage G] WARNING: {old_json_path} not found -- skipping legacy merge")
         return {"found": False}
@@ -2173,31 +2224,6 @@ def merge_legacy(merged: dict) -> dict:
     }
 
     return {"found": True, "appended": appended_counts, "conflicts": conflicts}
-
-
-def seed_dashboard() -> dict:
-    """Copy test_v2/index.html -> v3/index.html and test_v2/vendor -> v3/vendor,
-    ONLY if the v3 destination doesn't already exist. Never overwrites, never
-    touches anything under test_v2/."""
-    v3_index = V3_ROOT / "index.html"
-    v3_vendor = V3_ROOT / "vendor"
-    result = {"index_copied": False, "vendor_copied": False}
-
-    if v3_index.exists():
-        print(f"[Stage G] {v3_index} already exists -- not overwritten")
-    else:
-        shutil.copy2(TEST_V2_DIR / "index.html", v3_index)
-        result["index_copied"] = True
-        print(f"[Stage G] copied test_v2/index.html -> {v3_index}")
-
-    if v3_vendor.exists():
-        print(f"[Stage G] {v3_vendor} already exists -- not overwritten")
-    else:
-        shutil.copytree(TEST_V2_DIR / "vendor", v3_vendor)
-        result["vendor_copied"] = True
-        print(f"[Stage G] copied test_v2/vendor/ -> {v3_vendor}")
-
-    return result
 
 
 def publish(merged: dict, stage_results: dict) -> dict:
@@ -2297,7 +2323,6 @@ def run_stage_g(stage_results: dict) -> dict:
     print("STAGE G -- normalise -> merge -> publish (offline)")
     print("=" * 70)
 
-    seed_report = seed_dashboard()
 
     financial_raw = read_csv_rows(OUTPUT_DIR / "SHSO Financial Report.csv")
     financial = [normalise_financial_row(r) for r in financial_raw]
@@ -2306,10 +2331,10 @@ def run_stage_g(stage_results: dict) -> dict:
     register_rows = read_csv_rows(OUTPUT_DIR / "grant_register.csv")
     status_report_rows = read_csv_rows(OUTPUT_DIR / "Status Report.csv")
 
-    grants = read_csv_rows(PROD_DIR / "Grant Summary.csv")
-    indirect = read_csv_rows(PROD_DIR / "Indirect Cost.csv")
-    invoices = read_csv_rows(PROD_DIR / "Grants_Invoices.csv")
-    qtrs = read_csv_rows(PROD_DIR / "Grants_QTR.csv")
+    grants = read_csv_rows(V2_INPUTS / "Grant Summary.csv")
+    indirect = read_csv_rows(V2_INPUTS / "Indirect Cost.csv")
+    invoices = read_csv_rows(V2_INPUTS / "Grants_Invoices.csv")
+    qtrs = read_csv_rows(V2_INPUTS / "Grants_QTR.csv")
     # QTR Number is this row's own document-number key -- normalise it here,
     # at the source, so the vendor's dash-dropping bug doesn't make these
     # rows read as "new"/mismatched forever (see document_key()).
@@ -2373,7 +2398,6 @@ def run_stage_g(stage_results: dict) -> dict:
 
     return {
         "counts": counts,
-        "seed": seed_report,
         "fr": fr_report,
         "fr_source": fr_source,
         "fr_fallback_used": fr_fallback,
@@ -2421,8 +2445,9 @@ async def run_pipeline(
     stage_ok: dict[str, bool] = {}
 
     if "a" in stages:
-        a_results = await run_stage_a(page)
-        stage_ok["a"] = all(name in a_results for _, name in REPORTS)
+        a_reports = CYCLE_REPORTS + URL_REPORTS
+        a_results = await run_stage_a(page, a_reports)
+        stage_ok["a"] = all(name in a_results for _, name in a_reports)
 
     if "b" in stages:
         if prior_register_override is None and register_csv_path.exists():
