@@ -19,7 +19,7 @@ def env(m, tmp_path, monkeypatch):
     """Isolate every path the cycle touches and fake the browser-facing calls."""
     for name, rel in [("OUTPUT_DIR", ""), ("SNAPSHOT_DIR", "snapshots"), ("DOC_STORE", "doc_store.json"),
                       ("ORG_STORE", "org_store.json"), ("CHANGE_LOG", "change_log.jsonl"),
-                      ("CYCLE_STATUS", "cycle_status.json")]:
+                      ("CYCLE_STATUS", "cycle_status.json"), ("API_DIR", "api")]:
         monkeypatch.setattr(m, name, tmp_path / rel if rel else tmp_path)
     calls = {"fetch": [], "stage_g": 0, "url_reports": []}
     state = {"asr": [asr_row("EE-INV-Jul-2026-T-00001", "Program Coordinator In Review"),
@@ -124,3 +124,10 @@ def test_no_snapshot_refuses_to_run(m, env):
 ])
 def test_run_window(m, when, expected):
     assert m.in_run_window(when) is expected
+
+
+def test_cycle_status_mirrored_for_dashboard(m, tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "CYCLE_STATUS", tmp_path / "data" / "cycle_status.json")
+    monkeypatch.setattr(m, "API_DIR", tmp_path / "api")
+    m.write_cycle_status(state="quiet", last_success="t")
+    assert json.loads((tmp_path / "api" / "cycle_status.json").read_text())["state"] == "quiet"

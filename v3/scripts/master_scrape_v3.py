@@ -28,14 +28,17 @@ scraping of the portal's own report grids. This file implements:
            blind alias guess. See the big block above run_stage_d for the
            three verified vendor schemas (EDUC/TRCC, EE, DRE) and the
            three real incidents this exists to stop from recurring.
-  Stage G: offline normalise -> merge -> publish. Reads the Stage A/B
-           CSVs plus the production pipeline's CSVs (read-only) and
-           old_gears_data.json, nests Financial Reimbursement detail
-           onto invoices, attaches per-grant contacts and register
-           enrichment onto grants, merges in legacy GEARS records, and
-           publishes a dated grants_data_<date>.json + gated
-           data-manifest.json for the dashboard. 100% offline — no
-           browser, no CDP, no network, no login.
+  Stage G: offline build -> publish. Builds the dataset (schema 2,
+           v3/docs/DATASET-CONTRACT.md) from the document and org
+           stores, the cycle reports, the annual reports, the legacy
+           FY19-FY24 file and the change log, and publishes
+           v3/api/ggm_data_<date>.json + a gated manifest.json. 100%
+           offline -- no browser, no CDP, no network, no login.
+
+  Forced-API modes (2026-10-31, API-SPEC-2026-10-28.md):
+    --deep   first deep pass: every document once, resumable
+    --cycle  the 30-minute change-driven run (07:00-17:00 Mon-Fri)
+    --annual Score Sheet + FAIN reports only
 
 Stage A is READ-ONLY against the portal. The only two interactions it
 performs are:
@@ -88,7 +91,7 @@ import re
 import shutil
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -107,9 +110,6 @@ CDP_URL = "http://127.0.0.1:9222"
 V3_ROOT = Path(__file__).resolve().parents[1]   # v3/
 OUTPUT_DIR = V3_ROOT / "data"
 LEGACY_JSON = OUTPUT_DIR / "legacy" / "old_gears_data.json"   # FY19-FY24, read-only, copied once
-# Inputs still produced by the v2 pipeline until Stage G builds from the document
-# store. Copied once by hand; git-ignored. Removed when Stage G stops reading them.
-V2_INPUTS = OUTPUT_DIR / "v2_inputs"
 
 PAGE_TIMEOUT = 25_000   # ms — Playwright wait/locator timeout
 NAV_PAUSE = 3.0          # seconds — settle time after navigation / Search
@@ -2090,10 +2090,14 @@ def write_cycle_status(**fields) -> dict:
         with CYCLE_STATUS.open("r", encoding="utf-8") as f:
             status = json.load(f)
     status.update(fields)
-    CYCLE_STATUS.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CYCLE_STATUS.with_name(".cycle_status.json.tmp")
-    tmp.write_text(json.dumps(status, indent=2), encoding="utf-8")
-    os.replace(tmp, CYCLE_STATUS)
+    # Also mirrored into the published API folder: the dashboard shows "updated
+    # at" and stale / session-expired notices even when a quiet cycle publishes
+    # no new dataset. Holds no grant data.
+    for path in (CYCLE_STATUS, API_DIR / "cycle_status.json"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(".cycle_status.json.tmp")
+        tmp.write_text(json.dumps(status, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
     return status
 
 
@@ -2332,65 +2336,56 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# STAGE G — normalise -> merge -> publish (100% OFFLINE, no browser/CDP)
+# STAGE G — build the dataset from the stores + reports, publish (OFFLINE)
 # ═══════════════════════════════════════════════════════════════════════════
-# Stage G reads only under V3_ROOT. Inputs the v2 pipeline still produces are
-# read from V2_INPUTS (a one-time copy) until Stage G builds from the stores.
+# The published file IS the API: its shape is documented in
+# v3/docs/DATASET-CONTRACT.md and the dashboard reads nothing else. Stage G
+# opens files only under V3_ROOT. Output goes to v3/api/ (schema 2); the old
+# v3/grants_data_*.json + data-manifest.json are no longer written, so the
+# previous dashboard keeps its last file until the new dashboard replaces it.
 
-# Financial_Reimbursement_Detail.csv is being actively rewritten by the
-# concurrent production scrape. Read it defensively; fall back to a known-good
-# dated baseline snapshot if it's missing, unreadable, or looks mid-rewrite
-# (suspiciously short compared to the baseline's 377 rows).
-FR_DETAIL_PRIMARY = V2_INPUTS / "Financial_Reimbursement_Detail.csv"
-FR_DETAIL_BASELINE = V2_INPUTS / "_fr_baseline" / "Financial_Reimbursement_Detail_2026-06-26.csv"
-FR_DETAIL_MIN_ROWS = 200  # baseline has 377; anything much shorter looks truncated mid-write
+API_DIR = V3_ROOT / "api"
+SCHEMA_VERSION = 2
+DATED_FILE_RE = re.compile(r"^ggm_data_(\d{4}-\d{2}-\d{2})\.json$")
+KEEP_DATED_FILES = 5
+CHANGES_WINDOW_DAYS = 90
+SCORE_REPORTS = {"DRE Score Sheet Report": "DRE", "EE Score Sheet Report": "EE",
+                 "TRCC-Education Score Sheet Report": "EDUC/TRCC"}
+COUNTY_LOOKUP_NAME = "county_lookup.csv"   # static, committed; city -> county
+# State agencies serve the whole state; the map shows them apart (operator, Q8).
+STATEWIDE_RE = re.compile(r"^(Vermont |State of Vermont|Agency of |Department of )|"
+                          r"(Department of|Agency of|State Police|Sheriffs' Association)", re.I)
+BUCKET_RE = re.compile(r"^(AdjBgt|Bgt|CPE|PE|Bal)([A-Z].*)$")
+BUCKET_KEYS = {"Bgt": "bgt", "AdjBgt": "adj", "PE": "prior", "CPE": "current", "Bal": "balance"}
+AGREEMENT_TYPE_RE = re.compile(r"-(GR|LU|MU)\d+")
+NOT_CONTACT_COLUMNS = {"Grantee", "Application ID", "Status", "Status Date", "Days In Current Status",
+                       "Document URL"}
 
 FIN_MONTHS = ["October", "November", "December", "January", "February", "March",
               "April", "May", "June", "July", "August", "September"]
-# The SHSO Financial Report's numeric, display-formatted columns (Stage A scrapes
-# these off the rendered Kendo grid, so they arrive as strings like "1,398.84" or
-# "$51,750.00"). Every other column (Document Name, Grant Number, Project Title,
-# Organization, EA) is an identifier/label and is left untouched.
+# The SHSO Financial Report's numeric, display-formatted columns (scraped off
+# the rendered grid as strings like "1,398.84"). Every other column is an
+# identifier/label and is left untouched.
 FIN_NUMERIC_COLUMNS = (
     [f"Monthly {m}" for m in FIN_MONTHS]
     + [f"Monthly {m} Match" for m in FIN_MONTHS]
     + ["Monthly Extra", "Monthly Extra Match", "Total Monthly", "Total Monthly Match"]
 )
 
-# Fields pulled from the grant register onto each grants[] row. `Status` and
-# `Project Title` also exist as (dead/stale) Grant Summary columns -- the
-# register's values win, since Grant Summary's own Status/Your Role/Due Date
-# are empty in 114/114 rows.
-REGISTER_ENRICH_FIELDS = [
-    "Document GUID", "Landing Page", "Status", "Status Date", "Project Title", "Org GUID",
-]
-
-DATED_FILE_RE = re.compile(r"^grants_data_(\d{4}-\d{2}-\d{2})\.json$")
-
 
 def document_key(s: str) -> str:
-    """Canonicalise a portal document number (grant/invoice/QTR) before ANY
-    comparison or join. The vendor emits DRE quarterly numbers without the
-    dash in some reports ("DREQTR1-2026-Chittenden-00003" instead of
-    "DRE-QTR1-2026-Chittenden-00003" -- see the "QTR Number Vendor Bug" note
-    in architecture.md). Apply this to BOTH sides of every comparison, or
-    those QTRs read as "new"/mismatched on every single run, forever.
-    Safe to call on grant numbers and every other identifier too -- it is a
-    no-op unless the string starts with the exact "DREQTR<digit>" pattern.
-    """
+    """Canonicalise a portal document number before ANY comparison or join. The
+    vendor emits DRE quarterly numbers without the dash in some reports
+    ("DREQTR1-2026-X-00003" vs "DRE-QTR1-2026-X-00003"). Apply to BOTH sides.
+    A no-op unless the string starts with "DREQTR<digit>"."""
     s = (s or "").strip()
     return re.sub(r"^DREQTR(\d)", r"DRE-QTR\1", s, flags=re.I)
 
 
 def normalise_number(value):
-    """Strip '$' and thousands-separator commas from a display-formatted number
-    string and return a float. Blank/placeholder values become 0.0. A value
-    that doesn't look like a plain number (after stripping $/commas) is
-    returned UNCHANGED -- this function is only ever applied to columns that
-    are known in advance to be numeric (see FIN_NUMERIC_COLUMNS); it must
-    never be applied blindly to identifier columns (ZIP, FEIN, DUNS, vendor
-    IDs, grant numbers, ...), which would silently destroy leading zeros.
-    """
+    """'$1,234.50' -> 1234.5, '($200.00)' -> -200.0, blank -> 0.0. A value that is
+    not numeric is returned UNCHANGED. Only apply to known-numeric fields --
+    never to identifiers (ZIP, grant numbers), which would lose leading zeros."""
     if value is None:
         return value
     s = str(value).strip()
@@ -2398,19 +2393,16 @@ def normalise_number(value):
         return 0.0
     negative = s.startswith("(") and s.endswith(")")
     cleaned = s.strip("()").replace("$", "").replace(",", "").strip()
-    if cleaned in ("", "-", "\u2014"):
+    if cleaned in ("", "-", "—"):
         return 0.0
     try:
         n = float(cleaned)
     except ValueError:
-        return value  # not numeric -- leave untouched rather than guess
+        return value
     return -n if negative else n
 
 
 def normalise_financial_row(row: dict) -> dict:
-    """Apply normalise_number to the known-numeric columns of one SHSO
-    Financial Report row; every other column (identifiers/labels) is left
-    exactly as scraped."""
     out = dict(row)
     for col in FIN_NUMERIC_COLUMNS:
         if col in out:
@@ -2419,11 +2411,7 @@ def normalise_financial_row(row: dict) -> dict:
 
 
 def read_csv_rows(path) -> list[dict]:
-    """Read a CSV into a list of dicts. utf-8-sig transparently strips a BOM
-    when present (several production CSVs, e.g. Grant Summary.csv, are
-    BOM-prefixed) and behaves like plain utf-8 otherwise. Missing files
-    return an empty list (reported by the caller) rather than raising, so one
-    absent optional input can't take down the whole merge."""
+    """CSV -> list of dicts (BOM-tolerant). A missing file is 0 rows, reported."""
     path = Path(path)
     if not path.exists():
         print(f"[Stage G] WARNING: {path} not found -- treating as 0 rows")
@@ -2432,746 +2420,175 @@ def read_csv_rows(path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def load_fr_detail() -> tuple[list[dict], str, bool]:
-    """Load Financial_Reimbursement_Detail.csv defensively: the production
-    scrape may be rewriting it concurrently. Returns (rows, source_path,
-    used_fallback). Never raises -- any read failure or suspiciously-short
-    read falls back to the known-good dated baseline snapshot, and that
-    fallback is loudly reported (never silent)."""
-    try:
-        if FR_DETAIL_PRIMARY.exists():
-            with FR_DETAIL_PRIMARY.open("r", newline="", encoding="utf-8-sig") as f:
-                rows = list(csv.DictReader(f))
-            if len(rows) >= FR_DETAIL_MIN_ROWS:
-                return rows, str(FR_DETAIL_PRIMARY), False
-            print(f"[Stage G] WARNING: {FR_DETAIL_PRIMARY} has only {len(rows)} row(s) "
-                  f"(expected >= {FR_DETAIL_MIN_ROWS}) -- looks mid-rewrite by the concurrent "
-                  f"scrape; falling back to the dated baseline")
-        else:
-            print(f"[Stage G] WARNING: {FR_DETAIL_PRIMARY} not found -- falling back to the dated baseline")
-    except Exception as exc:
-        print(f"[Stage G] WARNING: failed to read {FR_DETAIL_PRIMARY} ({exc}) -- falling back to the dated baseline")
-
-    with FR_DETAIL_BASELINE.open("r", newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    print(f"[Stage G] using FR baseline fallback -> {FR_DETAIL_BASELINE} ({len(rows)} row(s))")
-    return rows, str(FR_DETAIL_BASELINE), True
+def load_county_lookup() -> dict[str, str]:
+    return {r["city"].strip().lower(): r["county"].strip()
+            for r in read_csv_rows(OUTPUT_DIR / COUNTY_LOOKUP_NAME)}
 
 
-def attach_reimbursements(invoices: list[dict], fr_rows: list[dict]) -> dict:
-    """Nest each Financial Reimbursement form row onto its matching invoice
-    object under invoices[i]['reimbursement']. Join key: 'Invoice Number',
-    exact match after .strip() on both sides (the GEARS trim invariant).
+def county_for(org: dict, lookup: dict[str, str]) -> str:
+    if STATEWIDE_RE.search(org.get("name", "")):
+        return "Statewide"
+    return lookup.get(org.get("city", "").strip().lower(), "Unknown")
 
-    Field names are preserved EXACTLY as they appear in the FR CSV --
-    Norm_Budget, Norm_AdjBudget, Norm_PriorExp, Norm_CurrentExp, Norm_Balance,
-    Norm_Payment, Norm_Comments, the EE per-category
-    {Bgt|AdjBgt|PE|CPE|Bal}Total{OP|DUI|DD|Equip} columns, etc. -- nothing is
-    renamed or reformatted, matching what test_v2/index.html's frDrilldown()
-    already reads. Only populated (non-blank) fields are kept per FR row, to
-    keep the sparse ~280-column union small per invoice; the dashboard's own
-    num()/str() helpers already tolerate the raw "$1,234.56"-style strings.
 
-    Invoices with no matching FR row simply have no 'reimbursement' key.
-    """
-    fr_by_invoice: dict[str, dict] = {}
-    for row in fr_rows:
-        key = str(row.get("Invoice Number", "")).strip()
-        if not key:
+def invoice_buckets(fields: dict) -> dict:
+    """FR budget buckets: {category: {bgt, adj, prior, current, balance}}.
+    EE categories carry their OP/DUI/DD suffix (e.g. 'SalariesDUI')."""
+    buckets: dict = {}
+    for name, value in fields.items():
+        m_ = BUCKET_RE.match(name)
+        if not m_ or isinstance(value, list):
             continue
-        fr_by_invoice[key] = {k: v for k, v in row.items() if str(v).strip() != ""}
+        number = normalise_number(value)
+        if isinstance(number, float):
+            buckets.setdefault(m_.group(2), {})[BUCKET_KEYS[m_.group(1)]] = number
+    return buckets
 
-    attached = 0
-    for inv in invoices:
-        key = str(inv.get("Invoice Number", "")).strip()
-        if key in fr_by_invoice:
-            inv["reimbursement"] = fr_by_invoice[key]
-            attached += 1
 
+def qtr_measures(fields: dict) -> list[dict]:
+    """EDUC-style per-measure rows (goal / previous / this quarter / current
+    total / type). Other programs keep their raw fields only."""
+    cols = {"goal": "numDREGrantFundEvals", "previous": "Previous", "this_quarter": "ThisQuarter",
+            "current_total": "CurrentTotal", "type": "Type"}
+    lists = {k: fields.get(v) for k, v in cols.items()}
+    if not isinstance(lists["current_total"], list):
+        return []
+    n = len(lists["current_total"])
+    return [{k: (v[i] if isinstance(v, list) and i < len(v) else "") for k, v in lists.items()}
+            for i in range(n)]
+
+
+def _first_step_person(history: list[dict], *statuses: str) -> str:
+    for step in history or []:
+        if step["status"] in statuses:
+            return step["person"]
+    return ""
+
+
+def _text(value) -> str:
+    return " | ".join(value) if isinstance(value, list) else (value or "")
+
+
+def _doc_common(row: dict, rec: dict) -> dict:
+    number = document_key(row.get("Application ID", ""))
+    return {"number": number, "guid": rec.get("guid", ""), "program": number.split("-")[0],
+            "organization": row.get("Grantee", "").strip(), "status": row.get("Status", "").strip(),
+            "status_date": row.get("Status Date", "").strip(), "url": rec.get("url", ""),
+            "history": rec.get("history", []), "attachments": rec.get("attachments"),
+            "pulled_at": rec.get("full_pulled_at"), "fields": rec.get("fields", {})}
+
+
+def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, cycle) -> dict:
+    by_number = {document_key(r.get("number", "")): r for r in store.values()}
+    asr = {document_key(r.get("Application ID", "")): r for r in status_rows}
+    invoices, qtrs = [], []
+    for num, row in asr.items():
+        kind = classify_kind(num)
+        if kind == "grant":
+            continue
+        rec = by_number.get(num, {})
+        doc = _doc_common(row, rec)
+        fields = doc["fields"]
+        if kind == "invoice":
+            doc.update(parent_grant=_text(fields.get("GrantNumber")), buckets=invoice_buckets(fields),
+                       comments=_text(fields.get("Comments")),
+                       submitted_by=_first_step_person(doc["history"], "Invoice Submitted"),
+                       period_from=_text(fields.get("ReportFrom")), period_to=_text(fields.get("ReportTo")))
+            invoices.append(doc)
+        else:
+            doc.update(parent_grant=_text(fields.get("lblGrantNumber") or fields.get("GrantNumber")),
+                       measures=qtr_measures(fields),
+                       submitted_by=_first_step_person(doc["history"], "Progress Report Submitted"))
+            qtrs.append(doc)
+
+    grants = []
+    for r in register:
+        number = document_key(r.get("Grant Number", ""))
+        guid = r.get("Document GUID", "").strip().lower()
+        rec, row = store.get(guid, {}), asr.get(number, {})
+        type_match = AGREEMENT_TYPE_RE.search(number)
+        grants.append({
+            "guid": guid, "number": number, "number_history": rec.get("number_history", [number]),
+            "program": number.split("-")[0], "agreement_type": type_match.group(1) if type_match else None,
+            "fiscal_year": r.get("Sub Code", "").strip(), "grant_name": r.get("Grant Name", "").strip(),
+            "organization": r.get("Organization", "").strip(), "org_guid": r.get("Org GUID", "").strip().lower(),
+            "project_title": r.get("Project Title", "").strip(), "status": r.get("Status", "").strip(),
+            "status_date": r.get("Status Date", "").strip(), "url": r.get("Landing Page", ""),
+            "contacts": {k: v for k, v in row.items() if k not in NOT_CONTACT_COLUMNS},
+            "history": rec.get("history", []), "attachments": rec.get("attachments"),
+            "fields": rec.get("fields", {}), "pulled_at": rec.get("full_pulled_at"),
+        })
+
+    lookup = load_county_lookup()
+    org_list = [{"guid": g, **o.get("org", {}), "county": county_for(o.get("org", {}), lookup),
+                 "insurance": o.get("insurance", {}), "checked_at": o.get("checked_at")}
+                for g, o in orgs.items()]
+    scores = [{"program": program, **row} for name, program in SCORE_REPORTS.items()
+              for row in reports.get(name, [])]
     return {
-        "fr_rows": len(fr_rows),
-        "unique_invoice_numbers_in_fr": len(fr_by_invoice),
-        "invoices_matched": attached,
-        "fr_rows_unmatched": len(fr_by_invoice) - attached,
+        "schema": SCHEMA_VERSION, "generated": datetime.now(timezone.utc).isoformat(), "cycle": cycle,
+        "grants": grants, "invoices": invoices, "qtrs": qtrs, "orgs": org_list,
+        "financial": [normalise_financial_row(r) for r in reports.get("SHSO Financial Report", [])],
+        "supervisors": reports.get("Supervisors Report", []), "scores": scores,
+        "fain": drop_report_columns("FAIN Report", reports.get("FAIN Report", [])),
+        "legacy": legacy, "changes": changes,
     }
 
 
-def find_register_row(grant_number: str, register_by_gn: dict):
-    """Look up `grant_number` in the register, first directly, then (if that
-    fails) by finding a register Grant Number that starts with
-    `grant_number + '-'` -- this recovers the ~7 grants whose number changed
-    on amendment (e.g. Grant Summary's "...-GR1997" vs the register's
-    "...-GR1997-1"). Returns (register_grant_number, register_row,
-    recovered: bool) or (None, None, False) if nothing matches either way.
-
-    Both sides are run through document_key() before comparison -- see that
-    function's docstring; a document-number join must never compare a
-    DREQTR-mangled value against a normalised one.
-    """
-    grant_number = document_key(grant_number)
-    if grant_number in register_by_gn:
-        return grant_number, register_by_gn[grant_number], False
-    prefix = grant_number + "-"
-    for reg_gn, row in register_by_gn.items():
-        if reg_gn.startswith(prefix):
-            return reg_gn, row, True
-    return None, None, False
+def _recent_changes(now: datetime) -> list[dict]:
+    if not CHANGE_LOG.exists():
+        return []
+    cutoff = (now - timedelta(days=CHANGES_WINDOW_DAYS)).isoformat()
+    with CHANGE_LOG.open("r", encoding="utf-8") as f:
+        return [e for e in map(json.loads, f) if e.get("to", "") >= cutoff]
 
 
-def attach_contacts(grants: list[dict], app_status_rows: list[dict], register_rows: list[dict]) -> dict:
-    """Attach a per-grant 'contacts' object (projectDirector / financialOfficer
-    / authorizingOfficial, each {name, phone, email}) onto every grants[] row.
-
-    Source: Application Status Report SHSO.csv, filtered to grant-level rows
-    only -- Application ID must NOT contain '-INV-' and must NOT contain
-    'QTR' (case-insensitive); that leaves exactly the 177 grant-level rows
-    (the other 1526 are invoice/QTR rows with guaranteed-blank contacts).
-    'Days In Current Status' is never read from this report at all, so it
-    cannot appear anywhere in the output.
-
-    Joined on Application ID == Grant Number (both .strip()ed) -- NEVER on
-    organization (27 orgs run multiple grants with different contacts).
-    Grant Summary.csv predates the 7 amendment renames, so a direct join
-    misses those 7; find_register_row() recovers them via the register.
-    """
-    def is_grant_level(app_id: str) -> bool:
-        upper = (app_id or "").upper()
-        return "-INV-" not in upper and "QTR" not in upper
-
-    contacts_by_app_id: dict[str, dict] = {}
-    for row in app_status_rows:
-        app_id = str(row.get("Application ID", "")).strip()
-        if not app_id or not is_grant_level(app_id):
-            continue
-        contacts_by_app_id[app_id] = {
-            "projectDirector": {
-                "name": str(row.get("Project Director", "")).strip(),
-                "phone": str(row.get("PD Phone", "")).strip(),
-                "email": str(row.get("PD Email", "")).strip(),
-            },
-            "financialOfficer": {
-                "name": str(row.get("Financial Officer", "")).strip(),
-                "phone": str(row.get("FO Phone", "")).strip(),
-                "email": str(row.get("FO Email", "")).strip(),
-            },
-            "authorizingOfficial": {
-                "name": str(row.get("Authorizing Official", "")).strip(),
-                "phone": str(row.get("AO Phone", "")).strip(),
-                "email": str(row.get("AO Email", "")).strip(),
-            },
-        }
-
-    register_by_gn = {
-        document_key(str(r.get("Grant Number", ""))): r
-        for r in register_rows if str(r.get("Grant Number", "")).strip()
-    }
-
-    direct = recovered = failed = 0
-    for g in grants:
-        gn = str(g.get("Grant Number", "")).strip()
-        if gn in contacts_by_app_id:
-            g["contacts"] = contacts_by_app_id[gn]
-            direct += 1
-            continue
-        reg_gn, _reg_row, was_recovered = find_register_row(gn, register_by_gn)
-        if reg_gn is not None and reg_gn in contacts_by_app_id:
-            g["contacts"] = contacts_by_app_id[reg_gn]
-            recovered += 1
-        else:
-            failed += 1
-
-    return {
-        "grant_level_contact_rows": len(contacts_by_app_id),
-        "grants_total": len(grants),
-        "matched_direct": direct,
-        "matched_via_register": recovered,
-        "failed": failed,
-    }
-
-
-def enrich_grants_from_register(grants: list[dict], register_rows: list[dict]) -> dict:
-    """Attach Document GUID / Landing Page / Status / Status Date /
-    Project Title / Org GUID from the register onto each grants[] row, using
-    the same direct-then-recovered-via-register join as attach_contacts()."""
-    register_by_gn = {
-        document_key(str(r.get("Grant Number", ""))): r
-        for r in register_rows if str(r.get("Grant Number", "")).strip()
-    }
-
-    direct = recovered = failed = 0
-    for g in grants:
-        gn = str(g.get("Grant Number", "")).strip()
-        reg_gn, reg_row, was_recovered = find_register_row(gn, register_by_gn)
-        if reg_row is None:
-            failed += 1
-            continue
-        for field in REGISTER_ENRICH_FIELDS:
-            g[field] = reg_row.get(field, "")
-
-        # The grant number MUTATES on amendment (GR1997 -> GR1997-1), and
-        # Grant Summary.csv predates the FY26 amendments, so those seven grants
-        # sit here under their PRE-amendment name and no suffix-based amendment
-        # test can see them. Record the register's current name instead of
-        # rewriting Grant Number -- invoices and QTRs join on the old
-        # Parent Grant Number, so rewriting it would silently empty those panels.
-        reg_name = str(reg_row.get("Grant Number", "")).strip()
-        if reg_name and reg_name != gn and AMENDMENT_RE.search(reg_name):
-            g["amended_number"] = reg_name
-
-        if was_recovered:
-            recovered += 1
-        else:
-            direct += 1
-
-    return {"grants_total": len(grants), "matched_direct": direct,
-            "matched_via_register": recovered, "failed": failed}
-
-
-# ── grant.lifecycle / lifecycle_stats (from Status Report.csv) ────────────
-# Status Report.csv has NO explicit sequence column -- row order within a
-# grant IS the lifecycle sequence, so callers must group with
-# csv.DictReader's own row order preserved (Python dict/list insertion order
-# does this for free; never re-sort by any column).
-TERMINAL_STATUSES = {"Agreement Executed", "Application Denied", "Amendment Request Cancelled"}
-
-
-def compute_lifecycle(status_rows: list[dict]) -> dict[str, dict]:
-    """Group Status Report.csv rows by Application ID (== Grant Number),
-    preserving row order, into one lifecycle dict per grant:
-        stages: [{"status", "days"}, ...] in file order (every row, incl.
-                terminal statuses -- they really happened).
-        total_days: sum of `days` EXCLUDING rows whose status is in
-                TERMINAL_STATUSES (see module note -- a terminal status is
-                the grant's CURRENT status, so its day count is "time since",
-                not "time waiting", and including it inflates every metric).
-        current_status: the LAST row's status.
-        stage_count: len(stages).
-
-    Pure function -- does no I/O.
-    """
-    by_grant: dict[str, list[dict]] = {}
-    for row in status_rows:
-        gid = str(row.get("Application ID", "")).strip()
-        if not gid:
-            continue
-        by_grant.setdefault(gid, []).append(row)
-
-    lifecycle: dict[str, dict] = {}
-    for gid, rows in by_grant.items():
-        stages = []
-        total_days = 0
-        for row in rows:
-            status = str(row.get("Status", "")).strip()
-            days_raw = str(row.get("Days in Status", "")).strip()
-            try:
-                days = int(float(days_raw)) if days_raw else 0
-            except ValueError:
-                days = 0
-            stages.append({"status": status, "days": days})
-            if status not in TERMINAL_STATUSES:
-                total_days += days
-        lifecycle[gid] = {
-            "stages": stages,
-            "total_days": total_days,
-            "current_status": stages[-1]["status"] if stages else "",
-            "stage_count": len(stages),
-        }
-    return lifecycle
-
-
-def attach_lifecycle(grants: list[dict], lifecycle: dict[str, dict]) -> dict:
-    """Attach grants[i]['lifecycle'] by Grant Number == Application ID
-    (.strip()ed on both sides -- see INV-6). Application IDs in Status
-    Report.csv were confirmed (2026-08-26, 177 unique IDs across 2302 rows)
-    to be grant-level only (zero '-INV-'/'QTR' rows), matching Grant Number
-    directly with no amendment-suffix recovery needed."""
-    matched = 0
-    for g in grants:
-        gn = str(g.get("Grant Number", "")).strip()
-        if gn in lifecycle:
-            g["lifecycle"] = lifecycle[gn]
-            matched += 1
-    return {"grants_total": len(grants), "matched": matched, "unmatched": len(grants) - matched}
-
-
-def compute_lifecycle_stats(lifecycle: dict[str, dict]) -> dict:
-    """Top-level bottleneck aggregate across every grant's lifecycle:
-    total_waiting_days, grants (count), median_days_to_execution (median of
-    each grant's total_days across ALL grants), by_status (per-status
-    total/avg/max/n, terminal statuses excluded, only n>=10, sorted by total
-    descending), and groups (review/signatures/risk_assessment/other, per
-    the module brief's exact group definitions).
-
-    Pure function -- does no I/O.
-    """
-    totals_per_grant = [lc["total_days"] for lc in lifecycle.values()]
-    total_waiting_days = sum(totals_per_grant)
-
-    totals_per_grant_sorted = sorted(totals_per_grant)
-    n = len(totals_per_grant_sorted)
-    if n == 0:
-        median_days = 0
-    elif n % 2 == 1:
-        median_days = totals_per_grant_sorted[n // 2]
+def publish_dataset(dataset: dict, stage_results: dict) -> dict:
+    """Write the dated file atomically (always); point manifest.json at it only
+    if every stage that ran succeeded -- a stale manifest is how a failed run
+    shows. Keeps the newest KEEP_DATED_FILES dated files."""
+    API_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"ggm_data_{datetime.now().strftime('%Y-%m-%d')}.json"
+    tmp = API_DIR / f".{name}.tmp"
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(dataset, f, ensure_ascii=False, default=str)
+    os.replace(tmp, API_DIR / name)
+    failed = [k for k, ok in stage_results.items() if not ok]
+    if not failed:
+        manifest = {"current": name, "generated": dataset.get("generated"), "schema": dataset.get("schema"),
+                    "records": {k: len(v) for k, v in dataset.items() if isinstance(v, list)}}
+        mtmp = API_DIR / ".manifest.json.tmp"
+        mtmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        os.replace(mtmp, API_DIR / "manifest.json")
     else:
-        median_days = (totals_per_grant_sorted[n // 2 - 1] + totals_per_grant_sorted[n // 2]) / 2
-
-    by_status_total: dict[str, float] = {}
-    by_status_n: dict[str, int] = {}
-    by_status_max: dict[str, float] = {}
-    groups = {"review": 0.0, "signatures": 0.0, "risk_assessment": 0.0, "other": 0.0}
-
-    for lc in lifecycle.values():
-        for stage in lc["stages"]:
-            status = stage["status"]
-            if status in TERMINAL_STATUSES:
-                continue
-            days = stage["days"]
-            by_status_total[status] = by_status_total.get(status, 0) + days
-            by_status_n[status] = by_status_n.get(status, 0) + 1
-            by_status_max[status] = max(by_status_max.get(status, 0), days)
-
-            if status in ("Application In Review", "Review Complete"):
-                groups["review"] += days
-            elif "Signature" in status:
-                groups["signatures"] += days
-            elif "Risk Assessment" in status:
-                groups["risk_assessment"] += days
-            else:
-                groups["other"] += days
-
-    by_status = [
-        {
-            "status": status,
-            "total": total,
-            "avg": total / by_status_n[status],
-            "max": by_status_max[status],
-            "n": by_status_n[status],
-        }
-        for status, total in by_status_total.items()
-        if by_status_n[status] >= 10
-    ]
-    by_status.sort(key=lambda r: r["total"], reverse=True)
-
-    return {
-        "total_waiting_days": total_waiting_days,
-        "grants": len(lifecycle),
-        "median_days_to_execution": median_days,
-        "by_status": by_status,
-        "groups": groups,
-    }
-
-
-# ── grant.submitters / grant.submitter_mismatch (from FR extract) ────────
-def _parse_submit_date(raw: str):
-    """Lenient MM/DD/YYYY parse (values carry trailing spaces). Returns a
-    datetime.date, or None if blank/unparseable -- never raises."""
-    s = (raw or "").strip()
-    if not s:
-        return None
-    try:
-        return datetime.strptime(s, "%m/%d/%Y").date()
-    except ValueError:
-        return None
-
-
-def compute_submitters(fr_rows: list[dict]) -> dict[str, list[dict]]:
-    """Group Financial Reimbursement rows by Parent Grant Number, then by
-    SubrecipientAO, into a per-grant list of {name, first, last, count}
-    sorted by `first` ascending. Blank names are skipped. SubmitDate is
-    parsed leniently (trailing spaces, MM/DD/YYYY); a row with an
-    unparseable/blank SubmitDate still counts toward `count` but cannot
-    move `first`/`last`.
-
-    Pure function -- does no I/O.
-    """
-    by_grant: dict[str, dict[str, dict]] = {}
-    for row in fr_rows:
-        grant_number = str(row.get("Parent Grant Number", "")).strip()
-        name = str(row.get("SubrecipientAO", "")).strip()
-        if not grant_number or not name:
-            continue
-        date = _parse_submit_date(row.get("SubmitDate", ""))
-
-        people = by_grant.setdefault(grant_number, {})
-        entry = people.setdefault(name, {"name": name, "first": None, "last": None, "count": 0})
-        entry["count"] += 1
-        if date is not None:
-            if entry["first"] is None or date < entry["first"]:
-                entry["first"] = date
-            if entry["last"] is None or date > entry["last"]:
-                entry["last"] = date
-
-    submitters: dict[str, list[dict]] = {}
-    for grant_number, people in by_grant.items():
-        rows = []
-        for entry in people.values():
-            rows.append({
-                "name": entry["name"],
-                "first": entry["first"].isoformat() if entry["first"] else None,
-                "last": entry["last"].isoformat() if entry["last"] else None,
-                "count": entry["count"],
-            })
-        rows.sort(key=lambda r: (r["first"] is None, r["first"]))
-        submitters[grant_number] = rows
-
-    return submitters
-
-
-def attach_submitters(grants: list[dict], submitters: dict[str, list[dict]]) -> dict:
-    """Attach grants[i]['submitters'] (join: Grant Number, .strip()ed, exact
-    match -- Parent Grant Number stays on the base grant number even for
-    amended grants, same as the invoices/qtrs join documented in
-    architecture.md's Data Join Keys table, so no amendment-suffix recovery
-    is needed here).
-
-    Also sets grants[i]['submitter_mismatch'] = True when the most recent
-    submitter (the entry whose `last` date is the max across the grant's
-    submitters) differs, case-insensitively and .strip()ed, from
-    contacts.financialOfficer.name -- this surfaces "the FO of record is not
-    the person doing the work". Only set (never set False) when there is
-    both a most-recent submitter AND a financial officer name to compare
-    against; grants with neither are left without the key entirely.
-    """
-    matched = 0
-    mismatches = 0
-    for g in grants:
-        gn = str(g.get("Grant Number", "")).strip()
-        rows = submitters.get(gn)
-        if not rows:
-            continue
-        g["submitters"] = rows
-        matched += 1
-
-        dated = [r for r in rows if r["last"]]
-        if not dated:
-            continue
-        most_recent = max(dated, key=lambda r: r["last"])
-        fo_name = str(g.get("contacts", {}).get("financialOfficer", {}).get("name", "")).strip()
-        if fo_name and most_recent["name"].strip().lower() != fo_name.lower():
-            g["submitter_mismatch"] = True
-            mismatches += 1
-
-    return {"grants_total": len(grants), "matched": matched, "submitter_mismatch": mismatches}
-
-
-# ── grant.awaiting_payment (from invoices + attached reimbursement) ──────
-# Fields are type-mapped -- reading the wrong one silently returns zero and
-# has already produced fabricated financial discrepancies three times in
-# this project (see the Stage D module docstring's incident list). EE/EDUC/
-# TRCC use the plain alias names; DRE uses the "lbl"-prefixed pair.
-PAYMENT_FIELD_BY_TYPE = {
-    "EDUC": "GrantPayment", "TRCC": "GrantPayment", "EE": "GrantPayment",
-    "DRE": "lblGrantPayment",
-}
-PC_SIG_FIELD_BY_TYPE = {
-    "EDUC": "PCSigDate", "TRCC": "PCSigDate", "EE": "PCSigDate",
-    "DRE": "lblPCSigDate",
-}
-
-
-def compute_awaiting_payment(invoices: list[dict]) -> dict[str, dict]:
-    """Sum the type-mapped payment field over each grant's invoices whose
-    Invoice Status is NOT 'Payment Processed' and which HAVE a PC signature
-    date (from the invoice's nested ['reimbursement'], attached by
-    attach_reimbursements() -- this MUST run first).
-
-    Grant type is read from the reimbursement row's own 'Grant Type' column
-    (falling back to the invoice's own 'Grant Type') to select the correct
-    alias pair -- never a single hardcoded alias across types.
-
-    An invoice with no 'reimbursement' (no matching FR row) or an
-    unrecognized grant type is skipped, not defaulted to zero -- there is no
-    basis to know whether it has a PC signature at all.
-
-    Pure function -- does no I/O. Returns {grant_number: {"amount", "invoice_count"}}
-    for grants with at least one qualifying invoice only (grants with none
-    are simply absent -- see attach_awaiting_payment).
-    """
-    by_grant: dict[str, dict] = {}
-    for inv in invoices:
-        status = str(inv.get("Invoice Status", "")).strip()
-        if status == "Payment Processed":
-            continue
-
-        reimb = inv.get("reimbursement")
-        if not reimb:
-            continue
-
-        grant_type = str(reimb.get("Grant Type") or inv.get("Grant Type") or "").strip().upper()
-        sig_field = PC_SIG_FIELD_BY_TYPE.get(grant_type)
-        payment_field = PAYMENT_FIELD_BY_TYPE.get(grant_type)
-        if not sig_field or not payment_field:
-            continue
-
-        sig_date = str(reimb.get(sig_field, "")).strip()
-        if not sig_date:
-            continue  # no PC signature yet -- not "past signature"
-
-        grant_number = str(inv.get("Parent Grant Number", "")).strip()
-        if not grant_number:
-            continue
-
-        amount = normalise_number(reimb.get(payment_field, ""))
-        if not isinstance(amount, (int, float)):
-            amount = 0.0
-
-        entry = by_grant.setdefault(grant_number, {"amount": 0.0, "invoice_count": 0})
-        entry["amount"] += amount
-        entry["invoice_count"] += 1
-
-    return by_grant
-
-
-def attach_awaiting_payment(grants: list[dict], awaiting: dict[str, dict]) -> dict:
-    """Attach grants[i]['awaiting_payment'] (join: Grant Number == Parent
-    Grant Number, .strip()ed). Omitted entirely for grants with no
-    qualifying invoice (see compute_awaiting_payment) -- never a fabricated
-    zero-valued entry."""
-    matched = 0
-    total_amount = 0.0
-    for g in grants:
-        gn = str(g.get("Grant Number", "")).strip()
-        entry = awaiting.get(gn)
-        if not entry:
-            continue
-        g["awaiting_payment"] = {
-            "amount": round(entry["amount"], 2),
-            "invoice_count": entry["invoice_count"],
-        }
-        matched += 1
-        total_amount += entry["amount"]
-
-    return {"grants_total": len(grants), "matched": matched,
-            "total_amount": round(total_amount, 2)}
-
-
-def merge_legacy(merged: dict) -> dict:
-    """Append old-GEARS legacy records whose key is absent from the new data.
-    New data always wins on conflict (a matching key is left untouched, only
-    counted). Mirrors the production reference (merge_json_v2.py) exactly:
-    same five sections, same join keys."""
-    old_json_path = LEGACY_JSON
-    if not old_json_path.exists():
-        print(f"[Stage G] WARNING: {old_json_path} not found -- skipping legacy merge")
-        return {"found": False}
-
-    with old_json_path.open("r", encoding="utf-8") as f:
-        old = json.load(f)
-
-    conflicts = 0
-
-    def merge_section(new_records: list, old_records: list, key: str) -> int:
-        nonlocal conflicts
-        new_keys = {str(r.get(key, "")).strip() for r in new_records}
-        appended = 0
-        for r in old_records:
-            k = str(r.get(key, "")).strip()
-            if not k:
-                continue
-            if k in new_keys:
-                conflicts += 1
-            else:
-                new_records.append(r)
-                appended += 1
-        return appended
-
-    appended_counts = {
-        "grants": merge_section(merged["grants"], old.get("grants", []), "Grant Number"),
-        "invoices": merge_section(merged["invoices"], old.get("invoices", []), "Invoice Number"),
-        "qtrs": merge_section(merged["qtrs"], old.get("qtrs", []), "QTR Number"),
-        "financial": merge_section(merged["financial"], old.get("financial", []), "Grant Number"),
-        "indirect": merge_section(merged["indirect"], old.get("indirect", []), "Grant Number"),
-        "supervisors": merge_section(merged["supervisors"], old.get("supervisors", []), "Grant Number"),
-    }
-
-    return {"found": True, "appended": appended_counts, "conflicts": conflicts}
-
-
-def publish(merged: dict, stage_results: dict) -> dict:
-    """Write the dated data file unconditionally (staged to a temp name, then
-    os.replace()'d in -- atomic, so a partial multi-MB write can never be
-    served). Update data-manifest.json ONLY if every stage recorded in
-    `stage_results` succeeded (all(stage_results.values()) -- vacuously True
-    if stage_results is empty, i.e. Stage G ran standalone with no upstream
-    stage this pass). On any failure, the manifest is left completely
-    untouched and a loud warning names the failed stage(s): the dashboard
-    header shows manifest['generated'] as "Data as of ...", so an
-    un-updated manifest IS how the operator sees a failed run.
-
-    Also prunes dated data files down to the newest 5 (strict filename regex
-    so nothing else can match and get deleted).
-    """
-    V3_ROOT.mkdir(parents=True, exist_ok=True)
-
-    today = datetime.now().strftime("%Y-%m-%d")
-    final_name = f"grants_data_{today}.json"
-    final_path = V3_ROOT / final_name
-    tmp_path = V3_ROOT / f".{final_name}.tmp"
-
-    with tmp_path.open("w", encoding="utf-8") as f:
-        json.dump(merged, f, ensure_ascii=False, default=str)
-    os.replace(tmp_path, final_path)
-    print(f"[Publish] wrote dated data file -> {final_path}")
-
-    dated: list[tuple[str, Path]] = []
-    for p in V3_ROOT.glob("grants_data_*.json"):
-        m = DATED_FILE_RE.match(p.name)
-        if m:
-            dated.append((m.group(1), p))
-    dated.sort(key=lambda t: t[0], reverse=True)
-    kept, pruned = dated[:5], dated[5:]
-    for _, p in pruned:
-        p.unlink()
-        print(f"[Publish] pruned old dated file (keeping newest 5) -> {p}")
-
-    manifest_path = V3_ROOT / "data-manifest.json"
-    prior_manifest = None
-    if manifest_path.exists():
-        try:
-            prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
-            prior_manifest = None
-
-    all_ok = all(stage_results.values())  # vacuously True for an empty dict
-    failed_stages = [k for k, v in stage_results.items() if not v]
-
-    if all_ok:
-        manifest = {
-            "current": final_name,
-            "generated": merged["generated"],
-            "records": sum(len(v) for v in merged.values() if isinstance(v, list)),
-        }
-        manifest_tmp = V3_ROOT / ".data-manifest.json.tmp"
-        with manifest_tmp.open("w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
-        os.replace(manifest_tmp, manifest_path)
-        print(f"[Publish] ALL STAGES OK -- manifest updated -> {manifest_path} (current={final_name})")
-    else:
-        print("!" * 70)
-        print(f"[Publish] WARNING: stage(s) FAILED this run: {failed_stages}")
-        print("[Publish] data-manifest.json left UNTOUCHED -- the dashboard will keep serving "
-              "the previous dataset (manifest['generated'] will still show the last GOOD run).")
-        if prior_manifest:
-            print(f"[Publish] manifest still points at: {prior_manifest.get('current')} "
-                  f"(generated {prior_manifest.get('generated')})")
-        print("!" * 70)
-
-    return {
-        "data_file": str(final_path),
-        "manifest_updated": all_ok,
-        "failed_stages": failed_stages,
-        "kept_dated_files": [p.name for _, p in kept],
-        "pruned_dated_files": [p.name for _, p in pruned],
-        "manifest_generated_before": prior_manifest.get("generated") if prior_manifest else None,
-        "manifest_generated_after": merged["generated"] if all_ok else (
-            prior_manifest.get("generated") if prior_manifest else None
-        ),
-    }
+        print(f"[Publish] WARNING: stage(s) {failed} failed -- manifest NOT updated")
+    dated = sorted(p for p in API_DIR.iterdir() if DATED_FILE_RE.match(p.name))
+    for old in dated[:-KEEP_DATED_FILES]:
+        old.unlink()
+    return {"file": name, "published": not failed, "failed_stages": failed}
 
 
 def run_stage_g(stage_results: dict) -> dict:
-    """Normalise -> merge -> publish, offline. `stage_results` records which
-    OTHER stages ran this pass and whether each succeeded (e.g. {"a": True,
-    "b": False}); pass {} for a standalone `--stages g` run, in which case
-    the publish gate passes vacuously (nothing upstream failed because
-    nothing upstream ran). See publish() for the actual gating logic.
-
-    Returns a report dict; raises on any I/O/parse failure it cannot itself
-    recover from (missing required files etc.) -- the caller decides what
-    that means for the pipeline as a whole.
-    """
-    print("\n" + "=" * 70)
-    print("STAGE G -- normalise -> merge -> publish (offline)")
-    print("=" * 70)
-
-
-    financial_raw = read_csv_rows(OUTPUT_DIR / "SHSO Financial Report.csv")
-    financial = [normalise_financial_row(r) for r in financial_raw]
-    supervisors = read_csv_rows(OUTPUT_DIR / "Supervisors Report.csv")
-    app_status_rows = read_csv_rows(OUTPUT_DIR / "Application Status Report SHSO.csv")
-    register_rows = read_csv_rows(OUTPUT_DIR / "grant_register.csv")
-    status_report_rows = read_csv_rows(OUTPUT_DIR / "Status Report.csv")
-
-    grants = read_csv_rows(V2_INPUTS / "Grant Summary.csv")
-    indirect = read_csv_rows(V2_INPUTS / "Indirect Cost.csv")
-    invoices = read_csv_rows(V2_INPUTS / "Grants_Invoices.csv")
-    qtrs = read_csv_rows(V2_INPUTS / "Grants_QTR.csv")
-    # QTR Number is this row's own document-number key -- normalise it here,
-    # at the source, so the vendor's dash-dropping bug doesn't make these
-    # rows read as "new"/mismatched forever (see document_key()).
-    for q in qtrs:
-        if "QTR Number" in q:
-            q["QTR Number"] = document_key(q["QTR Number"])
-
-    fr_rows, fr_source, fr_fallback = load_fr_detail()
-
-    print(f"[Stage G] loaded -- financial:{len(financial)} supervisors:{len(supervisors)} "
-          f"app_status(raw):{len(app_status_rows)} register:{len(register_rows)} "
-          f"status_report:{len(status_report_rows)} "
-          f"grants:{len(grants)} indirect:{len(indirect)} invoices:{len(invoices)} qtrs:{len(qtrs)} "
-          f"fr_detail:{len(fr_rows)} (source={fr_source}, fallback_used={fr_fallback})")
-
-    fr_report = attach_reimbursements(invoices, fr_rows)
-    print(f"[Stage G] FR nesting -> {fr_report}")
-
-    contacts_report = attach_contacts(grants, app_status_rows, register_rows)
-    print(f"[Stage G] contacts join -> {contacts_report}")
-
-    register_report = enrich_grants_from_register(grants, register_rows)
-    print(f"[Stage G] register enrichment -> {register_report}")
-
-    lifecycle = compute_lifecycle(status_report_rows)
-    lifecycle_report = attach_lifecycle(grants, lifecycle)
-    print(f"[Stage G] lifecycle attach -> {lifecycle_report}")
-    lifecycle_stats = compute_lifecycle_stats(lifecycle)
-    print(f"[Stage G] lifecycle_stats -> total_waiting_days={lifecycle_stats['total_waiting_days']} "
-          f"grants={lifecycle_stats['grants']} "
-          f"median_days_to_execution={lifecycle_stats['median_days_to_execution']} "
-          f"groups={lifecycle_stats['groups']}")
-
-    submitters = compute_submitters(fr_rows)
-    submitters_report = attach_submitters(grants, submitters)
-    print(f"[Stage G] submitters attach -> {submitters_report}")
-
-    awaiting = compute_awaiting_payment(invoices)
-    awaiting_report = attach_awaiting_payment(grants, awaiting)
-    print(f"[Stage G] awaiting_payment attach -> {awaiting_report}")
-
-    merged = {
-        "grants": grants,
-        "indirect": indirect,
-        "invoices": invoices,
-        "qtrs": qtrs,
-        "financial": financial,
-        "supervisors": supervisors,
-    }
-    legacy_report = merge_legacy(merged)
-    print(f"[Stage G] legacy merge -> {legacy_report}")
-
-    merged["generated"] = datetime.now(timezone.utc).isoformat()
-    merged["lifecycle_stats"] = lifecycle_stats
-
-    publish_report = publish(merged, stage_results)
-    print(f"[Stage G] publish -> {publish_report}")
-
-    counts = {k: len(v) for k, v in merged.items() if isinstance(v, list)}
-    print(f"[Stage G] final record counts -> {counts}")
-
-    return {
-        "counts": counts,
-        "fr": fr_report,
-        "fr_source": fr_source,
-        "fr_fallback_used": fr_fallback,
-        "contacts": contacts_report,
-        "register_enrichment": register_report,
-        "lifecycle": lifecycle_report,
-        "lifecycle_stats": lifecycle_stats,
-        "submitters": submitters_report,
-        "awaiting_payment": awaiting_report,
-        "legacy": legacy_report,
-        "publish": publish_report,
-    }
+    print("\n" + "=" * 70 + "\nSTAGE G -- build dataset -> publish (offline)\n" + "=" * 70)
+    report_names = ([n for _, n in CYCLE_REPORTS] + [n for _, n in ANNUAL_REPORTS])
+    reports = {n: read_csv_rows(OUTPUT_DIR / f"{n}.csv") for n in report_names}
+    legacy = {}
+    if LEGACY_JSON.exists():
+        with LEGACY_JSON.open("r", encoding="utf-8") as f:
+            legacy = json.load(f)
+    cycle = {}
+    if CYCLE_STATUS.exists():
+        with CYCLE_STATUS.open("r", encoding="utf-8") as f:
+            cycle = json.load(f)
+    dataset = build_dataset(
+        status_rows=reports["Application Status Report SHSO"],
+        register=read_csv_rows(OUTPUT_DIR / "grant_register.csv"),
+        store=load_store(DOC_STORE), orgs=load_store(ORG_STORE), reports=reports,
+        legacy=legacy, changes=_recent_changes(datetime.now(timezone.utc)), cycle=cycle)
+    result = publish_dataset(dataset, stage_results)
+    result["counts"] = {k: len(v) for k, v in dataset.items() if isinstance(v, list)}
+    print(f"[Stage G] {result}")
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3452,36 +2869,6 @@ def run_offline_stages(
 
     if "g" in stages:
         run_stage_g(stage_ok)
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# NOT IMPLEMENTED YET — invoices / QTR / Financial Reimbursement scrapes
-# ═══════════════════════════════════════════════════════════════════════════
-# Stage D is now IMPLEMENTED above (budget + indirect cost refresh, live
-# scrape of each grant's own landing page). These three remain out of scope
-# and have NOT been assigned a stage letter yet:
-#   - Invoices scrape (portal live-scrape of individual invoice forms; today
-#     Grants_Invoices.csv is produced by the separate production pipeline
-#     and read by Stage G as-is).
-#   - QTR reports scrape (same story, for Grants_QTR.csv).
-#   - Financial Reimbursement (FR) form scrape (same story, for
-#     Financial_Reimbursement_Detail.csv -- Stage G already nests whatever
-#     is on disk today via attach_reimbursements()).
-#
-# Stage G (merge) and its publish step are IMPLEMENTED above
-# (run_stage_g / publish) — they consume the CSVs these future stages would
-# produce from wherever those CSVs already live on disk (v3/data, or the
-# production pipeline's read-only output), so merge/enrichment/gating
-# didn't have to wait on them being built.
-#
-# def scrape_invoices(page) -> list[dict]:
-#     raise NotImplementedError("not implemented yet")
-#
-# def scrape_qtr_reports(page) -> list[dict]:
-#     raise NotImplementedError("not implemented yet")
-#
-# def scrape_fr_forms(page) -> list[dict]:
-#     raise NotImplementedError("not implemented yet")
 
 
 if __name__ == "__main__":

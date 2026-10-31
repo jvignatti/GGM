@@ -14,7 +14,7 @@ def url(n):
 def env(m, tmp_path, monkeypatch):
     for name, rel in [("OUTPUT_DIR", ""), ("SNAPSHOT_DIR", "snapshots"), ("DOC_STORE", "doc_store.json"),
                       ("ORG_STORE", "org_store.json"), ("CHANGE_LOG", "change_log.jsonl"),
-                      ("CYCLE_STATUS", "cycle_status.json")]:
+                      ("CYCLE_STATUS", "cycle_status.json"), ("API_DIR", "api")]:
         monkeypatch.setattr(m, name, tmp_path / rel if rel else tmp_path)
     calls = {"fetch": [], "stage_g": 0, "annual": [], "orgs": []}
     state = {"raise_after": None}
