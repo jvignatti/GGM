@@ -36,3 +36,21 @@ def test_fain_vendor_columns_dropped(m):
              "Vision Vendor ID": "V", "EA/SUBJOB 1": "NH25405D-014"}]
     out = m.drop_report_columns("FAIN Report", rows)
     assert out == [{"Application ID": "X", "EA/SUBJOB 1": "NH25405D-014"}]
+
+
+def test_monitoring_vendor_mislabel_is_corrected(m):
+    # Live 2026-11-01: GEARS labels these columns in the wrong order (vendor defect).
+    rows = [{"Report Number": "EDUC-QTR2-2025-X-00048", "Report Name": "Chittenden County Sheriff's Department",
+             "Sub Code": "SHSO Education Progress Report 2025", "Organization": "Progress Report Complete",
+             "Status": "2025", "Status Date": "Jul 31 2025  8:33AM", "Document URL": "https://u"}]
+    fixed = m.correct_vendor_headers("AOT MonitoringReporting 2025", rows)
+    assert fixed[0]["Status"] == "Progress Report Complete"
+    assert fixed[0]["Organization"] == "Chittenden County Sheriff's Department"
+    assert fixed[0]["Sub Code"] == "2025" and fixed[0]["Document URL"] == "https://u"
+    m.check_aot_alignment("AOT MonitoringReporting 2025", fixed)
+
+
+def test_vendor_fix_not_applied_when_headers_change(m):
+    rows = [{"Report Number": "R", "Organization": "Town", "Report Name": "N", "Status": "Progress Report Complete",
+             "Sub Code": "2025", "Status Date": "d", "Document URL": ""}]
+    assert m.correct_vendor_headers("AOT MonitoringReporting 2025", rows) == rows

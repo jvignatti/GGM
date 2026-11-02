@@ -176,6 +176,34 @@ def check_aot_alignment(name: str, rows: list[dict]) -> None:
                              f"-- headers no longer match cells; refusing to map")
 
 
+# Vendor defect, verified live 2026-11-01: the AOT MonitoringReporting grid's
+# column TITLES are in a different order from its DATA (GEARS shows it this way
+# on screen too). Relabel by position only when the titles arrive in exactly this
+# known-wrong order; if the vendor fixes them, nothing is remapped and
+# check_aot_alignment still guards the data.
+VENDOR_HEADER_FIXES = {
+    "AOT MonitoringReporting 2025": (
+        ("Report Number", "Report Name", "Sub Code", "Organization", "Status", "Status Date"),
+        ("Report Number", "Organization", "Report Name", "Status", "Sub Code", "Status Date"),
+    ),
+}
+
+
+def correct_vendor_headers(name: str, rows: list[dict]) -> list[dict]:
+    fix = VENDOR_HEADER_FIXES.get(name)
+    if not fix or not rows:
+        return rows
+    wrong, right = fix
+    if tuple(k for k in rows[0] if k != "Document URL") != wrong:
+        return rows
+    out = []
+    for r in rows:
+        fixed = {label: r[old] for old, label in zip(wrong, right)}
+        fixed["Document URL"] = r.get("Document URL", "")
+        out.append(fixed)
+    return out
+
+
 def drop_report_columns(name: str, rows: list[dict]) -> list[dict]:
     """Remove sensitive columns before a report leaves memory: the per-report
     list plus any header matching SENSITIVE_NAME_RE (UEI, EIN, DUNS, vendor IDs)."""
@@ -466,7 +494,7 @@ async def _scrape_report_raw(page: Page, guid: str, name: str) -> list[dict]:
 
 async def scrape_report(page: Page, guid: str, name: str) -> list[dict]:
     """Scrape one report, then guard it: AOT column alignment, sensitive columns dropped."""
-    rows = await _scrape_report_raw(page, guid, name)
+    rows = correct_vendor_headers(name, await _scrape_report_raw(page, guid, name))
     check_required_columns(name, list(rows[0]) if rows else [], rows)
     if name in {n for _, n in URL_REPORTS}:
         check_aot_alignment(name, rows)
