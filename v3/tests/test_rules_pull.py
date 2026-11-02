@@ -12,22 +12,22 @@ def rec(status, **kw):
 CASES = [
     # (kind, prior record, new status, renamed, expected)
     (INV, None, "Invoice in Process", False, set()),
-    (INV, None, "Program Coordinator In Review", False, {"full"}),
-    (INV, rec("Invoice in Process", has_full=False), "Invoice Submitted", False, {"full"}),
-    (INV, rec("Invoice in Process", has_full=False), "Program Coordinator In Review", False, {"full"}),
+    (INV, None, "Program Coordinator In Review", False, {"full", "history"}),
+    (INV, rec("Invoice in Process", has_full=False), "Invoice Submitted", False, {"full", "history"}),
+    (INV, rec("Invoice in Process", has_full=False), "Program Coordinator In Review", False, {"full", "history"}),
     (INV, rec("Program Coordinator In Review"), "Program Administrator In Review", False, set()),
     (INV, rec("Program Administrator In Review"), "Accounts Payable Processing", False, set()),
-    (INV, rec("Program Coordinator In Review"), "Invoice Modifications Required", False, {"full"}),
-    (INV, rec("Invoice Modifications Required", following=True), "Invoice Modifications Submitted", False, {"full"}),
-    (INV, rec("Program Coordinator In Review", following=True), "Program Administrator In Review", False, {"full"}),
+    (INV, rec("Program Coordinator In Review"), "Invoice Modifications Required", False, {"full", "history"}),
+    (INV, rec("Invoice Modifications Required", following=True), "Invoice Modifications Submitted", False, {"full", "history"}),
+    (INV, rec("Program Coordinator In Review", following=True), "Program Administrator In Review", False, {"full", "history"}),
     (INV, rec("Accounts Payable Processing"), "Payment Processed", False, {"history"}),
     (INV, rec("Accounts Payable Processing", has_full=False), "Payment Processed", False, {"full", "history"}),
     (INV, None, "Payment Processed", False, {"full", "history"}),
     (INV, rec("Payment Processed", has_history=True, frozen=True), "Payment Processed", False, set()),
     (INV, rec("Program Coordinator In Review"), "Program Coordinator In Review", False, set()),
     (QTR, None, "Progress Report In Process", False, set()),
-    (QTR, rec("Progress Report In Process", has_full=False), "Progress Report in Review", False, {"full"}),
-    (QTR, rec("Progress Report in Review"), "Progress Report Modifications Required", False, {"full"}),
+    (QTR, rec("Progress Report In Process", has_full=False), "Progress Report in Review", False, {"full", "history"}),
+    (QTR, rec("Progress Report in Review"), "Progress Report Modifications Required", False, {"full", "history"}),
     (QTR, rec("Progress Report in Review"), "Progress Report Complete", False, {"history"}),
     (GRANT, None, "Application In Review", False, {"history", "full"}),
     (GRANT, rec("Application In Review"), "Review Complete", False, {"history"}),
@@ -58,4 +58,4 @@ def test_following_set_on_regression_and_cleared_when_done(m):
 
 
 def test_status_match_is_case_insensitive(m):
-    assert m.decide_pull(QTR, None, "progress report IN REVIEW") == {"full"}
+    assert m.decide_pull(QTR, None, "progress report IN REVIEW") == {"full", "history"}

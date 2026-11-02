@@ -146,6 +146,15 @@ REPORT_DROP_COLUMNS = {
 
 
 # ── PURE PARSER (no I/O — testable offline against saved HTML dumps) ──────
+class SessionExpired(Exception):
+    """The portal redirected to its login page: the operator's session is gone."""
+
+
+def _ensure_logged_in(page) -> None:
+    if "IGXLogin" in (getattr(page, "url", "") or ""):
+        raise SessionExpired(f"redirected to login ({page.url.split('?')[0]})")
+
+
 def _absolute_url(href: str) -> str:
     """Portal anchors are relative ('../DocumentFramework?...' or '/Document...')."""
     href = href.strip()
@@ -168,9 +177,50 @@ def check_aot_alignment(name: str, rows: list[dict]) -> None:
 
 
 def drop_report_columns(name: str, rows: list[dict]) -> list[dict]:
-    """Remove sensitive columns (REPORT_DROP_COLUMNS) before a report leaves memory."""
+    """Remove sensitive columns before a report leaves memory: the per-report
+    list plus any header matching SENSITIVE_NAME_RE (UEI, EIN, DUNS, vendor IDs)."""
     drop = REPORT_DROP_COLUMNS.get(name, set())
-    return [{k: v for k, v in r.items() if k not in drop} for r in rows] if drop else rows
+    return [{k: v for k, v in r.items() if k not in drop and not SENSITIVE_NAME_RE.search(k)}
+            for r in rows]
+
+
+# Columns the pipeline reads from each report. A renamed or missing column must
+# stop the run, never be read as blank: an empty Status would trigger ~1,900
+# full reads, and an empty key would publish a dataset with no documents.
+REQUIRED_COLUMNS = {
+    "Application Status Report SHSO": ("Application ID", "Grantee", "Status", "Status Date"),
+    "Status Report": ("Application ID", "Status"),
+    "SHSO Financial Report": ("Document Name", "Grant Number"),
+    "Supervisors Report": ("Document Name", "Funding Source"),
+    "AOT RequisitionClaimsInvoices 2025": ("Invoice Number", "Status", "Document URL"),
+    "AOT MonitoringReporting 2025": ("Report Number", "Status", "Document URL"),
+}
+REPORT_KEY_COLUMN = {"Application Status Report SHSO": "Application ID", "Status Report": "Application ID",
+                     "AOT RequisitionClaimsInvoices 2025": "Invoice Number",
+                     "AOT MonitoringReporting 2025": "Report Number"}
+NONEMPTY_REPORTS = {"Application Status Report SHSO", "Status Report"}
+REGISTER_HEADERS = ("Grant Number", "Organization", "Grant Name", "Status", "Sub Code", "Status Date")
+
+
+def check_required_columns(name: str, headers: list[str], rows: list[dict]) -> None:
+    if not rows and name in NONEMPTY_REPORTS:
+        raise ValueError(f"[{name}] returned no rows -- refusing to treat GEARS as empty")
+    if not rows:
+        return
+    for col in REQUIRED_COLUMNS.get(name, ()):
+        if col not in headers:
+            raise ValueError(f"[{name}] missing column '{col}' (got {headers!r}) -- the report changed")
+    key = REPORT_KEY_COLUMN.get(name)
+    if key and any(not str(r.get(key, "")).strip() for r in rows):
+        raise ValueError(f"[{name}] blank '{key}' in some rows -- the report changed")
+
+
+def check_register_headers(headers: list[str]) -> None:
+    """The register parser reads cells by position, so its headers must be in order."""
+    got = [h.lower() for h in headers[:len(REGISTER_HEADERS)]]
+    if len(got) < len(REGISTER_HEADERS) or not all(
+            g.startswith(want.lower()) for g, want in zip(got, REGISTER_HEADERS)):
+        raise ValueError(f"register columns changed: expected {list(REGISTER_HEADERS)}, got {headers!r}")
 
 
 def parse_kendo_grid(html: str) -> tuple[list[str], list[dict], int]:
@@ -351,6 +401,7 @@ async def _scrape_report_raw(page: Page, guid: str, name: str) -> list[dict]:
     url = f"{BASE_URL}/ReportBuilder/Report?stringGUID={guid}"
     print(f"[{name}] navigating -> {url}")
     await page.goto(url, timeout=PAGE_TIMEOUT)
+    _ensure_logged_in(page)
     await asyncio.sleep(NAV_PAUSE)
 
     await run_search(page)
@@ -416,6 +467,7 @@ async def _scrape_report_raw(page: Page, guid: str, name: str) -> list[dict]:
 async def scrape_report(page: Page, guid: str, name: str) -> list[dict]:
     """Scrape one report, then guard it: AOT column alignment, sensitive columns dropped."""
     rows = await _scrape_report_raw(page, guid, name)
+    check_required_columns(name, list(rows[0]) if rows else [], rows)
     if name in {n for _, n in URL_REPORTS}:
         check_aot_alignment(name, rows)
     return drop_report_columns(name, rows)
@@ -529,6 +581,7 @@ def parse_register_page(html: str) -> list[dict]:
     table = soup.select_one("table#DocumentList")
     if table is None:
         raise ValueError("parse_register_page: no table#DocumentList found in HTML")
+    check_register_headers([" ".join(th.get_text(" ", strip=True).split()) for th in table.find_all("th")])
 
     rows: list[dict] = []
     for tr in table.find_all("tr"):
@@ -674,6 +727,7 @@ async def run_stage_b(page: Page) -> list[dict]:
     """
     print(f"[Register] navigating -> {REGISTER_URL}")
     await page.goto(REGISTER_URL, timeout=PAGE_TIMEOUT)
+    _ensure_logged_in(page)
     await asyncio.sleep(NAV_PAUSE)
 
     await run_register_search(page)
@@ -1744,15 +1798,10 @@ INSURANCE_URL = (BASE_URL + "/DocumentFramework/OrganizationDetails?omnGUID=d5ce
                  "&pgeGUID=154011be-4e7b-44cf-935c-dcbb6cdfb168&sym=a0da938a-3ab2-40a8-93a2-bafc33fd51f3&keyID={guid}")
 
 
-class SessionExpired(Exception):
-    """The portal redirected to its login page: the operator's session is gone."""
-
-
 async def _open(page: Page, url: str) -> str:
     await page.goto(url, timeout=PAGE_TIMEOUT)
     await asyncio.sleep(DOC_SETTLE)
-    if "IGXLogin" in page.url:
-        raise SessionExpired(f"redirected to login while opening {url}")
+    _ensure_logged_in(page)
     return await page.content()
 
 
@@ -1936,10 +1985,9 @@ def decide_pull(kind: str, prior: Optional[dict], status: str, renamed: bool = F
         return {"history", "full"} if status.strip() == "Agreement Executed" else {"history"}
 
     rank = _rank(kind, status)
+    both = {"full", "history"}   # history with every full read: held / waiting days need it
     if prior is None:
-        if _is_done(kind, status):
-            return {"full", "history"}
-        return {"full"} if rank >= 1 else set()
+        return both if rank >= 1 else set()
     if prior.get("frozen"):
         return set()
     prior_status = prior.get("status", "")
@@ -1947,11 +1995,11 @@ def decide_pull(kind: str, prior: Optional[dict], status: str, renamed: bool = F
         return set()
     prior_rank = _rank(kind, prior_status)
     if _is_done(kind, status):
-        return {"history"} if prior.get("has_full") else {"full", "history"}
+        return {"history"} if prior.get("has_full") else both
     if rank < prior_rank or prior.get("following"):
-        return {"full"}
+        return both
     if prior_rank == 0 and rank >= 1:
-        return {"full"}
+        return both
     return set()
 
 
@@ -2165,9 +2213,17 @@ def plan_pulls(status_rows: list[dict], changed_ids: set[str], renamed: dict[str
             seen.add(num)
     status_by_id = {document_key(r.get("Application ID", "")): r.get("Status", "").strip() for r in status_rows}
     for item in pending:
-        if item["id"] not in seen:
-            work.append({"guid": "", "url": "", **item,
-                         "status": status_by_id.get(item["id"], item.get("status", ""))})
+        if item["id"] in seen:
+            continue
+        guid, url = "", ""
+        if item["id"] in reg:
+            guid = reg[item["id"]].get("Document GUID", "").strip().lower()
+            url = reg[item["id"]].get("Landing Page", "")
+        elif item["id"] in by_number:
+            guid = by_number[item["id"]]
+            url = store[guid].get("url", "")
+        work.append({**item, "guid": guid, "url": url,
+                     "status": status_by_id.get(item["id"], item.get("status", ""))})
     return work
 
 
@@ -2243,6 +2299,8 @@ async def run_cycle(page: Page, now: datetime) -> dict:
     except SessionExpired as exc:
         return write_cycle_status(state="session_expired", message=f"{exc} -- log in again")
     except Exception as exc:
+        if "IGXLogin" in (getattr(page, "url", "") or ""):
+            return write_cycle_status(state="session_expired", message="redirected to login -- log in again")
         write_cycle_status(state="failed", message=f"{type(exc).__name__}: {exc}")
         raise
 
@@ -2286,6 +2344,16 @@ def deep_documents(register: list[dict], aot: dict[str, list[dict]]) -> list[dic
     return [d for d in docs if d["id"] and d["url"]]
 
 
+def deep_todo(docs: list[dict], store: dict) -> list[dict]:
+    """Documents still to read: never fully read, or read before their status
+    moved (a resumed pass must not keep yesterday's state)."""
+    def stale(d):
+        rec = store.get(d["guid"], {})
+        return (not (rec.get("has_full") and rec.get("has_history"))
+                or rec.get("status", "").strip().lower() != d["status"].strip().lower())
+    return [d for d in docs if stale(d)]
+
+
 async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
     stamp = datetime.now(timezone.utc).isoformat()
     await check_session(page)
@@ -2297,8 +2365,7 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
     docs = deep_documents(reports["grant_register"], aot)
 
     store, orgs = load_store(DOC_STORE), load_store(ORG_STORE)
-    todo = [d for d in docs if not (store.get(d["guid"], {}).get("has_full")
-                                    and store.get(d["guid"], {}).get("has_history"))]
+    todo = deep_todo(docs, store)
     print(f"[Deep] {len(docs)} documents, {len(docs) - len(todo)} already stored, {len(todo)} to read")
     attempted, failed = 0, []
     try:
@@ -2577,8 +2644,8 @@ STATEWIDE_RE = re.compile(r"^(Vermont |State of Vermont|Agency of |Department of
 BUCKET_RE = re.compile(r"^(AdjBgt|Bgt|CPE|PE|Bal)([A-Z].*)$")
 BUCKET_KEYS = {"Bgt": "bgt", "AdjBgt": "adj", "PE": "prior", "CPE": "current", "Bal": "balance"}
 AGREEMENT_TYPE_RE = re.compile(r"-(GR|LU|MU)\d+")
-NOT_CONTACT_COLUMNS = {"Grantee", "Application ID", "Status", "Status Date", "Days In Current Status",
-                       "Document URL"}
+CONTACT_COLUMNS = ("Project Director", "PD Phone", "PD Email", "Financial Officer", "FO Phone", "FO Email",
+                   "Authorizing Official", "AO Phone", "AO Email")
 
 FIN_MONTHS = ["October", "November", "December", "January", "February", "March",
               "April", "May", "June", "July", "August", "September"]
@@ -2734,7 +2801,7 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
             "organization": r.get("Organization", "").strip(), "org_guid": r.get("Org GUID", "").strip().lower(),
             "project_title": r.get("Project Title", "").strip(), "status": r.get("Status", "").strip(),
             "status_date": r.get("Status Date", "").strip(), "url": r.get("Landing Page", ""),
-            "contacts": {k: v for k, v in row.items() if k not in NOT_CONTACT_COLUMNS},
+            "contacts": {k: row[k] for k in CONTACT_COLUMNS if k in row},
             "history": rec.get("history", []), "attachments": rec.get("attachments"),
             "fields": rec.get("fields", {}), "pulled_at": rec.get("full_pulled_at"),
         })
@@ -2764,10 +2831,22 @@ def _recent_changes(now: datetime) -> list[dict]:
         return [e for e in map(json.loads, f) if e.get("to", "") >= cutoff]
 
 
+def scrub_sensitive(obj):
+    """Drop every key matching SENSITIVE_NAME_RE, at any depth. The last line of
+    defence before publishing: the legacy FY19-24 file, for one, carries
+    'Federal UEI Number' on every grant."""
+    if isinstance(obj, dict):
+        return {k: scrub_sensitive(v) for k, v in obj.items() if not SENSITIVE_NAME_RE.search(str(k))}
+    if isinstance(obj, list):
+        return [scrub_sensitive(v) for v in obj]
+    return obj
+
+
 def publish_dataset(dataset: dict, stage_results: dict) -> dict:
     """Write the dated file atomically (always); point manifest.json at it only
     if every stage that ran succeeded -- a stale manifest is how a failed run
     shows. Keeps the newest KEEP_DATED_FILES dated files."""
+    dataset = scrub_sensitive(dataset)
     API_DIR.mkdir(parents=True, exist_ok=True)
     name = f"ggm_data_{datetime.now().strftime('%Y-%m-%d')}.json"
     tmp = API_DIR / f".{name}.tmp"

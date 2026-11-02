@@ -73,7 +73,7 @@ def test_quiet_cycle_publishes_nothing_new(m, env):
 def test_invoice_submitted_triggers_full_pull_only_for_that_invoice(m, env):
     env["state"]["asr"] = env["state"]["asr"] + [asr_row("EE-INV-Sep-2026-T-00003", "Program Coordinator In Review")]
     status = run(m)
-    assert env["calls"]["fetch"] == [("EE-INV-Sep-2026-T-00003", ["full"])]
+    assert env["calls"]["fetch"] == [("EE-INV-Sep-2026-T-00003", ["full", "history"])]
     assert env["calls"]["url_reports"] == ["AOT RequisitionClaimsInvoices 2025"]
     assert env["calls"]["stage_g"] == 1
     assert status["state"] == "ok" and status["pulled"] == 1
@@ -102,10 +102,10 @@ def test_failed_fetch_goes_to_pending_and_is_retried(m, env, monkeypatch):
         return None
     monkeypatch.setattr(m, "fetch_document", mismatch)
     status = run(m)
-    assert status["pending"] == [{"id": "EE-INV-Sep-2026-T-00003", "kind": "invoice", "parts": ["full"]}]
+    assert status["pending"] == [{"id": "EE-INV-Sep-2026-T-00003", "kind": "invoice", "parts": ["full", "history"]}]
     env["calls"]["fetch"].clear()
     run(m)                                   # report unchanged now, but pending is retried
-    assert env["calls"]["fetch"] == [("EE-INV-Sep-2026-T-00003", ["full"])]
+    assert env["calls"]["fetch"] == [("EE-INV-Sep-2026-T-00003", ["full", "history"])]
 
 
 def test_no_snapshot_refuses_to_run(m, env):
