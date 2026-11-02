@@ -131,3 +131,21 @@ def test_cycle_status_mirrored_for_dashboard(m, tmp_path, monkeypatch):
     monkeypatch.setattr(m, "API_DIR", tmp_path / "api")
     m.write_cycle_status(state="quiet", last_success="t")
     assert json.loads((tmp_path / "api" / "cycle_status.json").read_text())["state"] == "quiet"
+
+
+def test_slow_report_is_retried_once(m, monkeypatch):
+    calls = []
+
+    async def flaky(page, guid, name):
+        calls.append(name)
+        if name == "SHSO Financial Report" and calls.count(name) == 1:
+            raise TimeoutError("pager did not appear")
+        return [{"x": "1"}]
+
+    async def no_register(page):
+        return []
+    monkeypatch.setattr(m, "scrape_report", flaky)
+    monkeypatch.setattr(m, "run_stage_b", no_register)
+    monkeypatch.setattr(m, "write_csv", lambda name, rows: None)
+    reports = asyncio.run(m._cycle_reports(None))
+    assert calls.count("SHSO Financial Report") == 2 and reports["SHSO Financial Report"] == [{"x": "1"}]

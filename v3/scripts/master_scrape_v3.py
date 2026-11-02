@@ -2198,10 +2198,23 @@ async def check_session(page: Page) -> None:
     await _open(page, BASE_URL + "/Dashboard?InMobile=False")
 
 
+async def _scrape_with_retry(page: Page, guid: str, name: str) -> list[dict]:
+    """GEARS is sometimes slow to render a report (the SHSO Financial Report has
+    taken ~24 s against a 25 s wait). Retry once; a session loss or a changed
+    report (SessionExpired / ValueError) is never retried."""
+    try:
+        return await scrape_report(page, guid, name)
+    except (SessionExpired, ValueError):
+        raise
+    except Exception as exc:
+        print(f"[{name}] slow or failed ({type(exc).__name__}) -- retrying once")
+        return await scrape_report(page, guid, name)
+
+
 async def _cycle_reports(page: Page) -> dict[str, list[dict]]:
     reports = {}
     for guid, name in CYCLE_REPORTS:
-        rows = await scrape_report(page, guid, name)
+        rows = await _scrape_with_retry(page, guid, name)
         write_csv(name, rows)
         reports[name] = rows
     reports["grant_register"] = await run_stage_b(page)
@@ -2261,7 +2274,7 @@ async def _resolve_urls(page: Page, work: list[dict]) -> None:
     for guid, name in URL_REPORTS:
         kind = "invoice" if "Requisition" in name else "qtr"
         if kind in needs:
-            for r in await scrape_report(page, guid, name):
+            for r in await _scrape_with_retry(page, guid, name):
                 urls[document_key(r.get(URL_KEYS[name], ""))] = r.get("Document URL", "")
     for w in work:
         if not w["url"]:
@@ -2388,7 +2401,7 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
     reports = await _cycle_reports(page)
     aot = {}
     for guid, name in URL_REPORTS:
-        aot[name] = await scrape_report(page, guid, name)
+        aot[name] = await _scrape_with_retry(page, guid, name)
         write_csv(name, aot[name])
     docs = deep_documents(reports["grant_register"], aot)
 
