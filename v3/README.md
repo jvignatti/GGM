@@ -6,9 +6,7 @@ dashboard that reads it. Previous versions kept these in three unrelated places
 served build), which is why a data file could be four months stale without
 anything noticing.
 
-**Status: Stage A of the pipeline is being built.** `master_scrape_v2.py` remains
-the working pipeline and is untouched — v3 runs alongside it until it proves out.
-The v1 dashboard (`../index.html`) remains the one in daily use.
+**Status (2026-11-01):** the forced-API pipeline is code-complete and tested offline; the live run is next. Read `docs/STATE-2026-11.md` first.
 
 ## Layout
 

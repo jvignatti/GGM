@@ -2,6 +2,23 @@
 
 ---
 
+## 2026-11-01 — v3 forced-API pipeline (code complete, not yet run live)
+
+Branch `v3-forced-api`. `master_scrape_v3.py` now works as an API built by
+scraping: one resumable deep pass of every grant, invoice, QTR and organization,
+then a 30-minute change-driven cycle (07:00–17:00 Mon–Fri) that re-opens only
+what the pull rules call for. It publishes `v3/api/ggm_data_<date>.json`
+(schema 2, `v3/docs/DATASET-CONTRACT.md`) with a `compliance` block (late, sent
+back, waiting on SHSO, delinquent, insurance 45/30/15/7). No v2 inputs, no
+Excel, no machine paths. The Organization Details Report, salary names and
+rates, and UEI/EIN/vendor IDs are never kept. 112 tests on synthetic pages
+(`v3/tests`).
+
+**Next:** the live steps in `v3/docs/STATE-2026-11.md` (operator logged in),
+then Plan 2: the new dashboard.
+
+---
+
 ## 2026-08-31 — `test_v2/to-ads/` portable deployment folder (complete)
 
 A self-contained, hand-off-able folder that runs the **v2** pipeline and the
