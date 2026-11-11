@@ -40,8 +40,11 @@ def env(m, tmp_path, monkeypatch):
         if state["raise_after"] is not None and len(calls["fetch"]) >= state["raise_after"]:
             raise m.SessionExpired("login")
         calls["fetch"].append(number)
-        return {"number": number, "url": u, "fields": {}, "blocks": [], "attachments": 0,
-                "history": [{"seq": 1}], "pulled_at": "t"}
+        doc = {"number": number, "url": u, "fields": {}, "blocks": [], "attachments": 0,
+               "history": [{"seq": 1}], "pulled_at": "t"}
+        if m.classify_kind(number) == "grant":
+            doc["children"] = {"invoices": [], "qtrs": []}
+        return doc
 
     async def fetch_org(page, g):
         calls["orgs"].append(g)
@@ -63,7 +66,7 @@ def test_resume_skips_stored(m, env):
                      f"EE-INV-Jul-2026-T-0000{i}", "Payment Processed",
                      {"fields": {}, "history": [{"seq": 1}], "pulled_at": "t"})
     m.upsert_doc(store, "gggggggg-0000-0000-0000-000000000001", "grant", "G-1", "Agreement Executed",
-                 {"fields": {}, "history": [{"seq": 1}], "pulled_at": "t"})
+                 {"fields": {}, "history": [{"seq": 1}], "children": {"invoices": [], "qtrs": []}, "pulled_at": "t"})
     m.save_store(m.DOC_STORE, store)
     result = asyncio.run(m.run_deep(None))
     assert env["calls"]["fetch"] == ["EE-INV-Jul-2026-T-00003"]
@@ -91,3 +94,19 @@ def test_session_loss_keeps_what_was_pulled(m, env):
     env["calls"]["fetch"].clear()
     asyncio.run(m.run_deep(None))
     assert len(env["calls"]["fetch"]) == 2          # only the two not yet stored
+
+
+def test_blocked_documents_do_not_stop_completion(m, env, monkeypatch):
+    async def fetch_document(page, number, u, parts):
+        env["calls"]["fetch"].append(number)
+        doc = {"number": number, "url": u, "attachments": 0, "history": [{"seq": 1}], "pulled_at": "t"}
+        if number.endswith("00002"):
+            doc["detail_blocked"] = {"reason": "gears_modsum_error", "error_id": "e", "at": "2026-11-03T00:00:00+00:00"}
+        else:
+            doc.update(fields={}, blocks=[])
+        return doc
+    monkeypatch.setattr(m, "fetch_document", fetch_document)
+    result = asyncio.run(m.run_deep(None))
+    assert result["complete"] is True
+    assert result["blocked"] == ["EE-INV-Jul-2026-T-00002"]
+    assert (env["tmp"] / "snapshots" / f"{ASR}.csv").exists()

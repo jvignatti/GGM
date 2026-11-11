@@ -2,6 +2,50 @@
 
 ---
 
+## 2026-11-11: overnight deep audit of v3 (uncommitted)
+
+Report: `v3/docs/AUDIT-2026-11-11.md`. Script run offline (`--stages g`, `c`, `2`), 149 tests
+pass, headless dashboard check 54/54 with 0 JS errors (`v3/tests/dashboard_check.py`,
+screenshots in `v3/data/audit-2026-11-11/`). Fixed: staff names leaking into the dataset
+(E2, store scrubbed, backup kept), empty DRE invoice buckets (E3), blocked list from the
+dataset flag (E4), 3 counties (E5), data stamp per contract (E6), three UX nits (E7–E9),
+gitignore for logs/screenshots (E13). A stray server on port 8765 serving the home folder (E1) ended on its own;
+`v3/serve.bat` added as the launcher and 8765 re-verified 54/54. Morning decisions by JC:
+Directory moved to the pipeline's due-date rule (E12), Ext invoices stay without a due date
+(E11), Stages C2 and D removed (E10, −695 lines); re-verified 149 tests / 54 checks; committed.
+Open for JC: delete the older `api/ggm_data_*.json` and the store backup (still hold staff
+names), Q-D amber-chip rule, keep/combine/drop of the 12 sections, weekday hand cycle.
+
+## 2026-11-09: dashboard functional check + fixes (uncommitted)
+
+Headless check of all 12 sections and every control (87 pass, 0 JS errors). Fixed: stale blocked rule (overview),
+apostrophe org names breaking Directory buttons (`jsArg`), shell not following in-view nav (`ggmNav`), stale
+Data collected text and the blocked invoice detail, one due-date source for all views. Pipeline: the invoice-number
+year is the fiscal year (`period_end`, `_doc_grant_key`); compliance prefers the side-panel parent grant.
+370 due dates corrected. Tests 146 passed. Details: `v3/docs/STATE-2026-11-03.md` top section.
+
+## 2026-11-08: v3 deep pass finalized
+
+P1 (GEARS-error documents kept as `detail_blocked`, retried weekly, no longer
+block completion) and P2 (invoice/QTR → grant from the grant landing page's
+side panel) built with tests (140 passing). Live deep pass: 359 read, 0 failed,
+160 detail-blocked, complete; snapshots written; first hand cycle `quiet`.
+Every invoice and QTR now has its grant. Details: `v3/docs/STATE-2026-11-03.md`
+§"Update 2026-11-08".
+
+## 2026-11-03 — v3 deep pass run live; vendor error; dashboards prototyped
+
+Deep pass ran 11-01/02: all readable documents read (169/177 grants,
+1,145/1,297 invoices, 470/470 QTRs, 40 orgs). 160 documents fail in GEARS'
+own Modification Summary (vendor bug, reported with
+`v3/docs/GEARS-MODSUM-ERROR-REQUESTS.csv`). Found that opening GEARS form pages
+records a save as the user, so form pages are never opened. Two local dashboard
+prototypes in `v3/prototype/`. Awards now include amendments (FAIN shows only the
+original). Cycles not started (no snapshots).
+
+**Full handoff, decisions, pending P1–P9 and open questions:
+`v3/docs/STATE-2026-11-03.md`.**
+
 ## 2026-11-01 — v3 forced-API pipeline (code complete, not yet run live)
 
 Branch `v3-forced-api`. `master_scrape_v3.py` now works as an API built by
@@ -25,6 +69,15 @@ A self-contained, hand-off-able folder that runs the **v2** pipeline and the
 `test_v2` dashboard on a machine that has never seen this project. Built for the
 service machine; replaces "drop the JSON next to the HTML" with nothing at all —
 the scraper publishes into the same folder the dashboard is served from.
+
+### 2026-11-08 — Dashboards merged into one (v3/index.html)
+- `v3/index.html` is now the single GGM dashboard, an Adminator-style shell (sidebar, top bar, dark mode) with 12 sections.
+- Sections come from `v3/views/`: `directory.html` (JC's Grant Directory, moved from `v3/index.html` with `git mv`), `overview.html` (was `prototype/dashboard.html`) and `quality.html` (was `prototype/index.html`).
+- The Directory now reads the 11-08 data (`api/manifest.json`) through `views/v2adapter.js`, which converts schema 2 to its old row shape. The Directory's logic is unchanged.
+- Amended awards reach the Directory: BAADA shows $20,000. All 1,305 invoices and 482 QTRs resolve to a grant.
+- Shared tokens are in `views/theme.css`.
+- Checked headless: all 12 sections render with no errors, in both themes. Nothing is committed.
+- Next: JC reviews the functionalities, then the redesign (solution phase).
 
 ### Layout
 

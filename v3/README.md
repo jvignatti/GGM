@@ -6,7 +6,7 @@ dashboard that reads it. Previous versions kept these in three unrelated places
 served build), which is why a data file could be four months stale without
 anything noticing.
 
-**Status (2026-11-01):** the forced-API pipeline is code-complete and tested offline; the live run is next. Read `docs/STATE-2026-11.md` first.
+**Status (2026-11-11):** deep pass complete (160 documents detail-blocked by a GEARS vendor error, kept with their history); baseline written, cycles run by hand; one merged dashboard (`index.html` + `views/`), audited 2026-11-11 (`docs/AUDIT-2026-11-11.md`: 149 tests, 54/54 dashboard checks). **Read `docs/STATE-2026-11-03.md` first**: decisions, pending work, safety rules. Serve the dashboard **from this folder**: `py -m http.server 8765 --bind 127.0.0.1`.
 
 ## Layout
 

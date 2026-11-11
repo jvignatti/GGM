@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GGM Prototype</title>
+<!-- PROTOTYPE (2026-11-02). Local only: reads ../api/ggm_data_<date>.json through a
+     127.0.0.1 server. No request leaves this machine. Throwaway: for deciding what
+     the Plan 2 dashboard should show, not for production. -->
+<style>
+:root{
+  --primary:#0F172A;--accent:#0369A1;--accent-light:#E0F2FE;--bg:#F8FAFC;--surface:#FFFFFF;
+  --surface2:#F1F5F9;--surface3:#E8ECF1;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --text:#020617;--text-2:#475569;--muted:#64748B;--faint:#94A3B8;
+  --good:#16A34A;--good-bg:#DCFCE7;--warn:#B45309;--warn-bg:#FEF3C7;--bad:#DC2626;--bad-bg:#FEE2E2;
+  --series:#2a78d6;--series-soft:#9ec5f4;--crit:#d03b3b;
+  --radius:6px;--radius-lg:10px;--shadow:0 1px 3px rgba(15,23,42,.1),0 1px 2px rgba(15,23,42,.06);
+  --sans:"Source Sans 3","Segoe UI",system-ui,sans-serif;--head:"Lexend","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,"Cascadia Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;
+  --surface3:#334155;--border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--faint:#64748B;
+  --good:#4ADE80;--good-bg:#14532D;--warn:#FCD34D;--warn-bg:#78350F;--bad:#F87171;--bad-bg:#7F1D1D;--series:#3987e5;--series-soft:#1c5cab;--crit:#e66767}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;
+  --surface3:#334155;--border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--faint:#64748B;
+  --good:#4ADE80;--good-bg:#14532D;--warn:#FCD34D;--warn-bg:#78350F;--bad:#F87171;--bad-bg:#7F1D1D;--series:#3987e5;--series-soft:#1c5cab;--crit:#e66767}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+header{position:sticky;top:0;z-index:5;background:var(--primary);color:#fff;display:flex;align-items:center;gap:18px;padding:0 20px;height:56px;flex-wrap:wrap}
+header h1{font:600 16px var(--head);margin:0;letter-spacing:.2px}
+header .proto{font:500 11px var(--head);background:#f59e0b;color:#0b0b0b;border-radius:4px;padding:2px 6px}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;color:#cbd5e1;font:500 13px var(--head);padding:8px 12px;border-radius:6px;cursor:pointer}
+nav button.on{background:rgba(255,255,255,.14);color:#fff}
+header .fresh{margin-left:auto;font-size:12px;color:#cbd5e1}
+main{max-width:1280px;margin:0 auto;padding:20px 16px 60px}
+h2{font:600 17px var(--head);margin:26px 0 4px}
+h2:first-child{margin-top:4px}
+.sub{color:var(--muted);margin:0 0 12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;box-shadow:var(--shadow)}
+.tile .k{font:500 12px var(--head);color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.tile .v{font:600 28px var(--head);margin-top:2px}
+.tile .n{font-size:12px;color:var(--text-2)}
+.tile.click{cursor:pointer}.tile.click:hover{border-color:var(--accent)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;box-shadow:var(--shadow);margin-top:12px}
+.mono{font-family:var(--mono);font-size:12.5px}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 8px;font:500 12px var(--head);white-space:nowrap}
+.pill.good{background:var(--good-bg);color:var(--good)}.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}.pill.info{background:var(--accent-light);color:var(--accent)}
+.pill.none{background:var(--surface2);color:var(--muted)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{background:var(--surface2);text-align:left;font:600 12px var(--head);color:var(--text-2);padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+td.num,th.num{text-align:right;font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+tr.row{cursor:pointer}tr.row:hover td{background:var(--surface2)}
+tr.sel td{background:var(--accent-light)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin:6px 0 10px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.hatch{background:repeating-linear-gradient(45deg,var(--bad-bg) 0 4px,transparent 4px 7px);border:1.5px dashed var(--crit)}
+/* coverage bars */
+.cov{display:grid;grid-template-columns:minmax(150px,240px) 1fr 120px;gap:6px 12px;align-items:center}
+.cov .name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:flex;height:18px;gap:2px}
+.bar span{display:block;height:100%}
+.bar span:first-child{border-radius:4px 0 0 4px}.bar span:last-child{border-radius:0 4px 4px 0}
+.bar span:only-child{border-radius:4px}
+.cov .cnt{font-family:var(--mono);font-size:12px;color:var(--text-2);text-align:right}
+/* flow diagram */
+.flow{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:12px}
+.box{border:1px solid var(--border-strong);border-radius:var(--radius);padding:10px 12px;background:var(--surface)}
+.box h4{margin:0 0 4px;font:600 13px var(--head)}
+.box ul{margin:4px 0 0;padding-left:18px;color:var(--text-2);font-size:13px}
+.box.ok{border-left:4px solid var(--good)}.box.x{border-left:4px solid var(--crit);background:linear-gradient(0deg,var(--bad-bg),var(--bad-bg)) top/100% 0 no-repeat}
+.box .tag{font:600 11px var(--head);float:right}
+.box.ok .tag{color:var(--good)}.box.x .tag{color:var(--bad)}
+.flowrow{margin-top:10px}
+.flowrow .lbl{font:600 12px var(--head);color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px}
+/* grants view */
+.split{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:16px;align-items:start}
+@media (max-width:860px){.split{grid-template-columns:1fr}.flow{grid-template-columns:1fr}}
+.list{max-height:72vh;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface)}
+.list .it{padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer}
+.list .it:hover{background:var(--surface2)}.list .it.on{background:var(--accent-light)}
+.list .it .t{font-family:var(--mono);font-size:12px}
+.list .it .o{font-size:12.5px;color:var(--text-2)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+input,select{font:13px var(--sans);padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text)}
+input[type=search]{flex:1;min-width:160px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 18px;margin-top:8px}
+.kv div span{display:block;font:500 11px var(--head);color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+/* month chart */
+.mchart{display:flex;align-items:flex-end;gap:6px;height:170px;padding:8px 0 0;border-bottom:1px solid var(--border-strong);overflow-x:auto}
+.mcol{flex:1 0 34px;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:100%;position:relative}
+.mcol .b{background:var(--series);border-radius:4px 4px 0 0;min-height:2px}
+.mcol .b.miss{background:none}
+.sw.fin,.mcol .b.fin{background:repeating-linear-gradient(135deg,var(--series) 0 3px,var(--series-soft) 3px 6px)}
+.mcol .b.miss.hatch{border-radius:4px 4px 0 0}
+.mlabels{display:flex;gap:6px;overflow-x:hidden}
+.mlabels div{flex:1 0 34px;text-align:center;font:11px var(--mono);color:var(--muted);padding-top:4px}
+/* bullet bars for categories */
+.bul{position:relative;height:14px;background:var(--surface3);border-radius:4px;min-width:120px}
+.bul i{position:absolute;left:0;top:0;bottom:0;background:var(--series);border-radius:4px}
+.bul.over i{background:var(--crit)}
+/* timeline */
+.tl{list-style:none;margin:6px 0 0;padding:0}
+.tl li{display:grid;grid-template-columns:12px 1fr auto;gap:10px;padding:5px 0;position:relative}
+.tl li:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--series);margin-top:5px}
+.tl li:not(:last-child):after{content:"";position:absolute;left:4px;top:16px;bottom:-6px;width:1px;background:var(--border-strong)}
+.tl .who{color:var(--muted);font-size:12.5px}
+.tl .dur{font:12px var(--mono);color:var(--text-2);white-space:nowrap}
+.na{border:1.5px dashed var(--crit);background:var(--bad-bg);color:var(--text);border-radius:var(--radius);padding:10px 12px;font-size:13px}
+.na b{color:var(--bad)}
+.tip{position:fixed;pointer-events:none;background:var(--primary);color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;z-index:20;max-width:280px;box-shadow:var(--shadow)}
+.tabs2{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.tabs2 button{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:999px;padding:4px 12px;font:500 12.5px var(--head);cursor:pointer}
+.tabs2 button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.muted{color:var(--muted)}
+a{color:var(--accent)}
+</style>
+<link rel="stylesheet" href="./theme.css">
+<script>if (top !== self) document.documentElement.classList.add("embed");</script>
+</head>
+<body>
+<header>
+  <h1>GGM · Grants Monitor</h1><span class="proto">PROTOTYPE</span>
+  <nav id="nav"></nav>
+  <div class="fresh" id="fresh">loading…</div>
+</header>
+<main id="main"><p class="muted">Loading data…</p></main>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => n == null || isNaN(n) ? "—" : (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", {minimumFractionDigits: 0, maximumFractionDigits: 0});
+const MON = {Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
+const MNAME = Object.keys(MON);
+let D, BLK = [], missing = new Set(), view = "overview", state = {grant: null, invoice: null, cmp: "late", q: "", fy: "", prog: ""};
+
+/* ── data helpers ─────────────────────────────────────────────── */
+const parseGears = s => { // "9/28/2026 2:55:39 PM"
+  const m = /(\d+)\/(\d+)\/(\d{4})\s+(\d+):(\d+):(\d+)\s*(AM|PM)/i.exec(s || "");
+  if (!m) return null;
+  let h = +m[4] % 12; if (/PM/i.test(m[7])) h += 12;
+  return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]);
+};
+const dur = ms => { if (ms == null || ms < 0) return ""; const d = ms / 864e5;
+  return d >= 1 ? `${d.toFixed(d < 10 ? 1 : 0)} d` : `${Math.round(ms / 36e5)} h`; };
+// The year in an invoice number is the FISCAL year (Oct-Sep): EE-INV-Dec-2025 covers December 2024.
+const invMonth = num => { const m = /-INV-([A-Z][a-z]{2})-(\d{4})-/.exec(num); if (!m) return null; const mo = MON[m[1]], fy = +m[2]; return {y: mo >= 10 ? fy - 1 : fy, m: mo, fy}; };
+const fyOfMonth = ({fy}) => fy;
+// grant key = program + org code + FY, so an invoice links to its grant even when its form fields are missing
+const grantKey = g => { const p = g.number.split("-"); return `${p[0]}|${(p[2] || "").trim()}|${p[1]}`; };
+const invKey = i => { const p = i.number.split("-"); const mo = invMonth(i.number); return mo ? `${p[0]}|${(p[4] || "").trim()}|${fyOfMonth(mo)}` : ""; };
+const curTotal = b => { if (!b) return null; const t = b.TotalTotal || b.Total || b.FedShare; return t ? t.current ?? null : null; };
+const SKIP = /^(Total$|TotalTotal|TotalDRE|TotalOP|TotalDUI|TotalDD|TotalEquip1|FedShare|MatchAmt|CashMatch|InKindMatch|ReqMatch|HardMatch|SoftMatch|Personal$|OpEx$|.*Violations)/;
+const LABEL = {Salaries:"Salaries & benefits",Contract:"Contract services",Supplies:"Supplies",Travel:"Travel / training",Equip:"Equipment",
+  OOE:"Other operating",ICTRC:"Indirect costs",TotalEquip:"Equipment",IDCEquip:"Indirect – equipment",
+  SalariesDRE:"Salaries & benefits",SuppliesDRE:"Supplies",TravelDRE:"Travel / training",EquipDRE:"Equipment",IDCDRE:"Indirect costs"};
+const catLabel = k => LABEL[k] || k.replace(/(OP|DUI|DD|DRE)$/, " · $1").replace(/^IDC/, "Indirect ").replace(/^Mileage/, "Mileage");
+const statusPill = s => {
+  s = s || ""; let c = "none";
+  if (/Executed|Processed|Complete$/.test(s)) c = "good";
+  else if (/Modifications Required|Delinquent|Denied/.test(s)) c = "bad";
+  else if (/Review|Submitted|Process|Payable/.test(s)) c = "info";
+  const icon = c === "good" ? "✓" : c === "bad" ? "!" : c === "info" ? "◷" : "•";
+  return `<span class="pill ${c}">${icon} ${esc(s)}</span>`;
+};
+const naBox = what => `<div class="na"><b>✕ Not available from GEARS.</b> ${what} GEARS' Modification Summary page returns
+  an error for this document (see <span class="mono">v3/docs/GEARS-MODSUM-ERROR-2026-11-02.md</span>). Number, status and dates still come from the GEARS reports.</div>`;
+
+/* ── tooltip ──────────────────────────────────────────────────── */
+const tip = $("#tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tip.hidden = true; return; }
+  tip.innerHTML = t.dataset.tip; tip.hidden = false;
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+
+/* ── views ────────────────────────────────────────────────────── */
+const VIEWS = {overview: "Overview", coverage: "Data collected", blocked: "Blocked invoices", compliance: "Needs attention", grants: "Grants & invoices"};
+function nav() {
+  $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === view ? "on" : ""}" data-v="${k}">${v}</button>`).join("");
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); } });
+
+function render() { nav(); $("#main").innerHTML = ({overview, coverage, blocked, compliance, grants})[view](); scrollTo(0, 0); }
+
+function overview() {
+  const c = D.compliance, invMiss = D.invoices.filter(i => missing.has(i.guid)).length, grMiss = D.grants.filter(g => missing.has(g.guid)).length;
+  const tile = (k, v, n, go) => `<div class="tile ${go ? "click" : ""}" ${go ? `data-go="${go}"` : ""}><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+  return `<h2>What GGM holds now</h2><p class="sub">Built ${esc(new Date(D.generated).toLocaleString())} from the deep pass. Everything here was read from GEARS; nothing was typed in.</p>
+  <div class="tiles">
+    ${tile("Grants", D.grants.length, `${D.grants.filter(g => g.status === "Agreement Executed").length} executed · FY2025–2027`, "grants")}
+    ${tile("Invoices", D.invoices.length.toLocaleString(), `${(D.invoices.length - invMiss).toLocaleString()} with full detail`, "coverage")}
+    ${tile("Progress reports", D.qtrs.length, "all with full detail", "coverage")}
+    ${tile("Organizations", D.orgs.length, "address, county, insurance", null)}
+  </div>
+  <h2>Needs attention today</h2><p class="sub">Worked out from the GEARS data on each build: due dates, send-backs, time waiting on SHSO and insurance expiry.</p>
+  <div class="tiles">
+    ${tile("Late", c.late.length, "invoice / QTR past due, still with grantee", "compliance:late")}
+    ${tile("Sent back", c.sent_back.length, "modifications required", "compliance:sent_back")}
+    ${tile("Waiting on SHSO", c.waiting_shso.length, "sitting at an SHSO review step", "compliance:waiting_shso")}
+    ${tile("Delinquent", c.delinquent.length, "grants marked delinquent", "compliance:delinquent")}
+    ${tile("Insurance", c.insurance.length, "policies expiring ≤ 45 days or expired", "compliance:insurance")}
+  </div>
+  <h2>Data collected</h2><p class="sub">${(D.grants.length + D.invoices.length + D.qtrs.length - missing.size).toLocaleString()} of ${(D.grants.length + D.invoices.length + D.qtrs.length).toLocaleString()} documents read in full.
+    ${missing.size} are blocked by a GEARS error: <a href="#" data-go="coverage">see which, and what that means</a>.</p>
+  ${covBars("kind")}`;
+}
+
+function covBars(by) {
+  const docs = [...D.grants.map(g => ({...g, kind: "Grants", org: g.organization})), ...D.invoices.map(i => ({...i, kind: "Invoices", org: i.organization})),
+                ...D.qtrs.map(q => ({...q, kind: "Progress reports", org: q.organization}))];
+  const groups = {};
+  for (const d of docs) { const k = by === "kind" ? d.kind : d.org; (groups[k] ||= {ok: 0, miss: 0})[missing.has(d.guid) ? "miss" : "ok"]++; }
+  let rows = Object.entries(groups);
+  if (by === "org") rows = rows.sort((a, b) => b[1].miss - a[1].miss || (b[1].ok + b[1].miss) - (a[1].ok + a[1].miss));
+  const max = Math.max(...rows.map(([, v]) => v.ok + v.miss));
+  return `<div class="card"><div class="legend"><span><span class="sw" style="background:var(--series)"></span>Read in full</span>
+      <span><span class="sw hatch"></span>✕ Not available (GEARS error)</span></div>
+    <div class="cov">${rows.map(([k, v]) => {
+      const tot = v.ok + v.miss, w = n => (n / max * 100).toFixed(2) + "%";
+      return `<div class="name" title="${esc(k)}">${esc(k)}</div>
+        <div class="bar">${v.ok ? `<span style="width:${w(v.ok)};background:var(--series)" data-tip="${esc(k)}<br>${v.ok} read in full"></span>` : ""}${v.miss ? `<span class="hatch" style="width:${w(v.miss)}" data-tip="${esc(k)}<br>${v.miss} not available (GEARS error)"></span>` : ""}</div>
+        <div class="cnt">${v.ok}/${tot}${v.miss ? ` · <b style="color:var(--bad)">✕ ${v.miss}</b>` : ""}</div>`; }).join("")}</div></div>`;
+}
+
+function coverage() {
+  const total = D.grants.length + D.invoices.length + D.qtrs.length, nb = missing.size;
+  return `<h2>How each document is read</h2>
+  <p class="sub">GGM gets every document from three GEARS pages. The first and third always work. For ${nb} documents the second one fails inside GEARS, so their money detail is missing.</p>
+  <div class="flowrow"><div class="lbl">Normal document (${(total - nb).toLocaleString()} of ${total.toLocaleString()})</div><div class="flow">
+    <div class="box ok"><span class="tag">✓ read</span><h4>1. GEARS reports</h4><ul><li>number, organization</li><li>status &amp; status date</li><li>grant-level totals (Financial Report)</li></ul></div>
+    <div class="box ok"><span class="tag">✓ read</span><h4>2. Modification Summary</h4><ul><li>amounts by budget category</li><li>period from / to, comments</li><li>link to its grant</li></ul></div>
+    <div class="box ok"><span class="tag">✓ read</span><h4>3. Status History</h4><ul><li>who submitted, who reviewed</li><li>time at each step</li></ul></div></div></div>
+  <div class="flowrow"><div class="lbl">Blocked document (${nb}): ${BLK.filter(b => b.kind === "invoice").length} invoices from ${new Set(BLK.filter(b => b.kind === "invoice").map(b => b.org)).size} organizations${BLK.filter(b => b.kind === "grant").length ? ` + ${BLK.filter(b => b.kind === "grant").length} grant agreements` : ""}</div><div class="flow">
+    <div class="box ok"><span class="tag">✓ read</span><h4>1. GEARS reports</h4><ul><li>number, organization</li><li>status &amp; status date</li><li>grant-level totals</li></ul></div>
+    <div class="box x"><span class="tag">✕ GEARS error</span><h4>2. Modification Summary</h4><ul><li>no category amounts</li><li>no period / comments</li><li>no grant link from the form</li></ul></div>
+    <div class="box ok"><span class="tag">✓ read</span><h4>3. Status History</h4><ul><li>who submitted, who reviewed</li><li>time at each step</li><li>kept even when step 2 fails; retried every 7 days</li></ul></div></div></div>
+  <h2>By organization</h2><p class="sub">Only these organizations are affected. Hover a bar for counts.</p>
+  ${covBars("org")}`;
+}
+
+function compliance() {
+  const L = {late: "Late", sent_back: "Sent back", waiting_shso: "Waiting on SHSO", delinquent: "Delinquent", insurance: "Insurance"};
+  const items = D.compliance[state.cmp] || [];
+  const daysHead = {late: "Days overdue", sent_back: "Days with grantee", waiting_shso: "Days at step", insurance: "Days left", delinquent: ""}[state.cmp];
+  return `<h2>Needs attention</h2><p class="sub">GGM mirrors GEARS: an item drops off as soon as GEARS shows it fixed.</p>
+  <div class="tabs2" id="cmptabs">${Object.entries(L).map(([k, v]) => `<button class="${k === state.cmp ? "on" : ""}" data-c="${k}">${v} · ${D.compliance[k].length}</button>`).join("")}</div>
+  <div class="card tw"><table><thead><tr><th>Document</th><th>Organization</th><th>Reason</th><th>Since</th><th>Due</th>${daysHead ? `<th class="num">${daysHead}</th>` : ""}${state.cmp === "delinquent" ? "<th>Contacts</th>" : ""}</tr></thead><tbody>
+  ${items.sort((a, b) => (b.days ?? -1) - (a.days ?? -1)).map(x => `<tr><td class="mono">${esc(x.number) || '<span class="muted">organization</span>'}</td><td>${esc(x.org)}</td>
+    <td>${x.tier ? `<span class="pill ${x.tier === "expired" ? "bad" : +x.tier <= 15 ? "warn" : "info"}">${x.tier === "expired" ? "! expired" : "◷ " + x.tier + "-day"}</span> ` : ""}${esc(x.reason)}</td>
+    <td class="mono">${esc(x.since || "")}</td><td class="mono">${esc(x.due || "")}</td>${daysHead ? `<td class="num">${x.days ?? ""}</td>` : ""}
+    ${state.cmp === "delinquent" ? `<td style="font-size:12.5px">${esc(x.contacts?.["Project Director"] || "")}<br><span class="muted">${esc(x.contacts?.["PD Email"] || "")}</span></td>` : ""}</tr>`).join("")
+    || `<tr><td colspan="6" class="muted">Nothing on this list.</td></tr>`}</tbody></table></div>`;
+}
+
+function grants() {
+  const q = state.q.toLowerCase();
+  const list = D.grants.filter(g => (!state.fy || g.fiscal_year === state.fy) && (!state.prog || g.program === state.prog)
+      && (!q || (g.number + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
+    .sort((a, b) => b.fiscal_year.localeCompare(a.fiscal_year) || a.organization.localeCompare(b.organization));
+  const fys = [...new Set(D.grants.map(g => g.fiscal_year))].sort().reverse(), progs = [...new Set(D.grants.map(g => g.program))].sort();
+  // First open: start on a grant that has invoices (the list leads with FY2027 "Review Complete" grants that have none yet).
+  if (!state.grant && list.length) { const has = new Set(D.invoices.map(i => (i.parent_grant || "").split("|")[0].trim()));
+    state.grant = (list.find(g => has.has(g.number)) || list[0]).guid; }
+  return `<h2>Grants &amp; invoices</h2><p class="sub">Pick a grant to see its spending by month, its budget categories and every invoice, with time spent at each review step.</p>
+  <div class="split"><div>
+    <div class="filters"><input type="search" id="gq" placeholder="Search grant, organization, project" value="${esc(state.q)}">
+      <select id="gfy"><option value="">All FY</option>${fys.map(f => `<option ${f === state.fy ? "selected" : ""}>${f}</option>`).join("")}</select>
+      <select id="gpr"><option value="">All programs</option>${progs.map(p => `<option ${p === state.prog ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+    <div class="list" id="glist">${list.map(g => `<div class="it ${g.guid === state.grant ? "on" : ""}" data-g="${g.guid}">
+      <div class="t">${esc(g.number)}${missing.has(g.guid) ? ' <span class="pill bad">✕ partial</span>' : ""}</div><div class="o">${esc(g.organization)} · ${esc(g.status)}</div></div>`).join("") || '<div class="it muted">No grants match.</div>'}</div>
+  </div><div id="gdetail">${grantDetail()}</div></div>`;
+}
+
+function grantDetail() {
+  const g = D.grants.find(x => x.guid === state.grant); if (!g) return "";
+  const key = grantKey(g);
+  const invs = D.invoices.filter(i => { const pg = (i.parent_grant || "").split("|")[0].trim(); return pg ? pg === g.number : invKey(i) === key; })
+    .sort((a, b) => { const x = invMonth(a.number), y = invMonth(b.number); return (x ? x.y * 12 + x.m : 0) - (y ? y.y * 12 + y.m : 0); });
+  const qtrs = D.qtrs.filter(q => { const pg = (q.parent_grant || "").split("|")[0].trim(); return pg === g.number; });
+  // Financial Report: "Grant Number" holds only the suffix (GR2005); the full number is in "Document Name".
+  // Sum ALL matching rows (EE grants have several; amended grants carry a -1 suffix).
+  const fin = D.financial.filter(f => { const n = (f["Document Name"] || "").trim(); return n === g.number || n.startsWith(g.number + "-"); });
+  const finMonth = name => fin.reduce((s, f) => s + (+f["Monthly " + name] || 0), 0);
+  const finTotal = fin.reduce((s, f) => s + (+f["Total Monthly"] || 0), 0);
+  // months of the grant's fiscal year (Oct..Sep)
+  const fy = +g.fiscal_year, months = Array.from({length: 12}, (_, k) => ({y: k < 3 ? fy - 1 : fy, m: ((k + 9) % 12) + 1}));
+  const byMonth = months.map(mo => ({mo, inv: invs.filter(i => { const x = invMonth(i.number); return x && x.y === mo.y && x.m === mo.m; })}));
+  const FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  byMonth.forEach(r => { r.blocked = r.inv.some(i => missing.has(i.guid)); r.fin = finMonth(FULL[r.mo.m - 1]); });
+  const vals = byMonth.map(r => r.blocked ? r.fin : r.inv.reduce((s, i) => s + (curTotal(i.buckets) || 0), 0));
+  const max = Math.max(1, ...vals);
+  const latest = [...invs].reverse().find(i => i.buckets && Object.keys(i.buckets).length && !missing.has(i.guid));
+  const cats = latest ? Object.entries(latest.buckets).filter(([k, v]) => !SKIP.test(k) && v && ((v.bgt || 0) + (v.adj || 0) > 0 || (v.prior || 0) + (v.current || 0) > 0)) : [];
+  const nMiss = invs.filter(i => missing.has(i.guid)).length;
+  const sel = invs.find(i => i.guid === state.invoice);
+  return `<div class="card">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mono" style="font-size:14px;font-weight:600">${esc(g.number)}</span>${statusPill(g.status)}
+      <a href="${esc(g.url)}" target="_blank" rel="noopener" style="margin-left:auto;font-size:12.5px">open in GEARS ↗</a></div>
+    <div class="kv"><div><span>Organization</span>${esc(g.organization)}</div><div><span>Spent (Financial Report)</span><span class="mono" style="font-size:14px;text-transform:none;color:var(--text);letter-spacing:0">${fin.length ? money(finTotal) : "—"}</span></div><div><span>Project</span>${esc(g.project_title || "—")}</div>
+      <div><span>Program · FY</span>${esc(g.program)} · ${esc(g.fiscal_year)}</div><div><span>Status since</span>${esc(g.status_date)}</div>
+      <div><span>Invoices · QTRs</span>${invs.length} · ${qtrs.length}</div><div><span>Financial Report rows</span>${fin.length}</div></div>
+    ${missing.has(g.guid) ? `<div style="margin-top:10px">${naBox("This agreement's budget pages are not readable.")}</div>` : ""}
+  </div>
+  <div class="card"><h4 style="margin:0;font:600 14px var(--head)">Amount claimed per month · FY${fy}</h4>
+    <p class="sub" style="margin:2px 0 6px">"This invoice" total from each monthly invoice. ${nMiss ? `<b style="color:var(--bad)">${nMiss} invoice(s) blocked by the GEARS error</b>: for those months the amount comes from the SHSO Financial Report instead.` : ""}</p>
+    <div class="legend"><span><span class="sw" style="background:var(--series)"></span>From the invoice</span><span><span class="sw fin"></span>From the Financial Report (invoice blocked)</span><span><span class="sw hatch"></span>✕ No amount anywhere</span></div>
+    <div class="mchart">${byMonth.map((r, k) => { const v = vals[k], miss = r.inv.some(i => missing.has(i.guid)), has = r.inv.length;
+      const lab = `${MNAME[r.mo.m - 1]} ${r.mo.y}`;
+      if (miss && r.fin > 0) return `<div class="mcol"><div class="b fin" style="height:${(v / max * 100).toFixed(1)}%" data-tip="${lab}<br>${money(v)} per SHSO Financial Report<br>${r.inv.map(i => esc(i.number)).join("<br>")}<br>(invoice detail blocked by GEARS error)"></div></div>`;
+      if (miss) return `<div class="mcol"><div class="b miss hatch" style="height:40%" data-tip="${lab}<br>${r.inv.map(i => esc(i.number)).join("<br>")}<br><b>No amount: invoice blocked and Financial Report shows $0</b>"></div></div>`;
+      return `<div class="mcol">${has ? `<div class="b" style="height:${(v / max * 100).toFixed(1)}%" data-tip="${lab}<br>${money(v)} claimed<br>${r.inv.map(i => esc(i.status)).join(", ")}"></div>` : ""}</div>`; }).join("")}</div>
+    <div class="mlabels">${months.map(m => `<div>${MNAME[m.m - 1]}</div>`).join("")}</div>
+    <p class="sub" style="margin-top:6px">Empty month = no invoice in GEARS for that month.</p></div>
+  ${latest ? `<div class="card tw"><h4 style="margin:0;font:600 14px var(--head)">Budget by category</h4>
+    <p class="sub" style="margin:2px 0 8px">From the latest invoice with detail (<span class="mono">${esc(latest.number)}</span>). Budget includes adjustments.</p>
+    <table><thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Spent to date</th><th class="num">Balance</th><th style="width:30%">Used</th></tr></thead><tbody>
+    ${cats.map(([k, v]) => { const bud = (v.bgt || 0) + (v.adj || 0), sp = (v.prior || 0) + (v.current || 0), pct = bud ? sp / bud : 0;
+      return `<tr><td>${esc(catLabel(k))}</td><td class="num">${money(bud)}</td><td class="num">${money(sp)}</td><td class="num">${money(bud - sp)}</td>
+        <td><div class="bul ${pct > 1 ? "over" : ""}" data-tip="${esc(catLabel(k))}: ${(pct * 100).toFixed(0)}% used"><i style="width:${Math.min(100, pct * 100).toFixed(1)}%"></i></div></td></tr>`; }).join("")}
+    </tbody></table></div>` : (invs.length ? `<div class="card">${naBox("No invoice for this grant has readable category amounts.")}</div>` : "")}
+  <div class="card tw"><h4 style="margin:0 0 8px;font:600 14px var(--head)">Invoices <span class="muted" style="font-weight:400">· click one for its detail</span></h4>
+    <table><thead><tr><th>Invoice</th><th>Status</th><th>Due</th><th class="num">This invoice</th><th>Submitted by</th><th class="num">Review time</th></tr></thead><tbody>
+    ${invs.map(i => { const miss = missing.has(i.guid), h = (i.history || []).map(s => parseGears(s.at)).filter(Boolean);
+      const sub = (i.history || []).find(s => s.status === "Invoice Submitted"), subAt = sub ? parseGears(sub.at) : null;
+      const rev = subAt && h.length ? dur(h[h.length - 1] - subAt) : "";
+      return `<tr class="row ${i.guid === state.invoice ? "sel" : ""}" data-i="${i.guid}"><td class="mono">${esc(i.number)}</td><td>${statusPill(i.status)}</td>
+        <td class="mono">${esc(i.due || "")}</td><td class="num">${miss ? '<span class="pill bad">✕ n/a</span>' : money(curTotal(i.buckets))}</td>
+        <td>${esc(i.submitted_by || "")}</td><td class="num">${rev}</td></tr>`; }).join("") || '<tr><td colspan="6" class="muted">No invoices yet.</td></tr>'}
+    </tbody></table></div>
+  ${sel ? invoiceDetail(sel) : ""}`;
+}
+
+function invoiceDetail(i) {
+  const miss = missing.has(i.guid);
+  const steps = (i.history || []).map((s, k, a) => { const t = parseGears(s.at), n = a[k + 1] ? parseGears(a[k + 1].at) : null; return {...s, d: t && n ? dur(n - t) : ""}; });
+  const cats = i.buckets ? Object.entries(i.buckets).filter(([k, v]) => !SKIP.test(k) && v && ((v.bgt || 0) + (v.adj || 0) + (v.prior || 0) + (v.current || 0) > 0)) : [];
+  return `<div class="card" id="invdetail"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mono" style="font-weight:600">${esc(i.number)}</span>${statusPill(i.status)}
+      <a href="${esc(i.url)}" target="_blank" rel="noopener" style="margin-left:auto;font-size:12.5px">open in GEARS ↗</a></div>
+    ${miss ? `<div style="margin-top:10px">${naBox("Category amounts, period and comments are missing for this invoice; its status history below was read.")}</div>
+      <div style="margin-top:12px;font:600 13px var(--head)">Status history <span class="muted" style="font-weight:400">· time until next step</span></div>
+      <ul class="tl">${steps.map(s => `<li><div>${esc(s.status)}<div class="who">${esc(s.person)} · ${esc(s.at)}</div></div><div class="dur">${s.d}</div></li>`).join("")}</ul>` : `
+    <div class="kv"><div><span>Period</span>${esc(i.period_from || "—")} – ${esc(i.period_to || "—")}</div><div><span>Due</span>${esc(i.due || "—")}</div>
+      <div><span>Proof of payment files</span>${i.attachments ?? "—"}</div><div><span>Awaiting payment</span>${i.awaiting_payment ? "yes" : "no"}</div></div>
+    ${i.comments ? `<p style="margin:10px 0 0"><span class="muted">Comment:</span> ${esc(i.comments)}</p>` : ""}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:12px">
+      <div class="tw"><table><thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Prior</th><th class="num">This invoice</th><th class="num">Balance</th></tr></thead><tbody>
+        ${cats.map(([k, v]) => `<tr><td>${esc(catLabel(k))}</td><td class="num">${money((v.bgt || 0) + (v.adj || 0))}${v.adj ? ` <span class="pill warn" title="budget adjusted">adj</span>` : ""}</td><td class="num">${money(v.prior)}</td><td class="num"><b>${money(v.current)}</b></td><td class="num">${money(v.balance)}</td></tr>`).join("")}
+        <tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${money(curTotal(i.buckets))}</b></td><td></td></tr></tbody></table></div>
+      <div><div style="font:600 13px var(--head)">Status history <span class="muted" style="font-weight:400">· time until next step</span></div>
+        <ul class="tl">${steps.map(s => `<li><div>${esc(s.status)}<div class="who">${esc(s.person)} · ${esc(s.at)}</div></div><div class="dur">${s.d}</div></li>`).join("")}</ul></div>
+    </div>`}</div>`;
+}
+
+
+/* ── blocked invoices module ───────────────────────────────────── */
+const NOTES_KEY = "ggm_proto_blocked_notes";
+let notes = {}; try { notes = JSON.parse(localStorage.getItem(NOTES_KEY) || "{}"); } catch {}
+const saveNotes = () => { try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch {} };
+let bf = {org: "", prog: "", fr: "", checked: ""};
+function blockedRows() {
+  const grantsByKey = {};
+  D.grants.forEach(g => (grantsByKey[grantKey(g)] ||= []).push(g));
+  const FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  return BLK.filter(b => b.kind === "invoice").map(b => {
+    const norm = x => x.replace(/\s+/g, " ").trim();
+    const inv = D.invoices.find(i => norm(i.number) === norm(b.number)) || {};
+    const mo = invMonth(b.number), prog = b.number.split("-")[0];
+    const gs = grantsByKey[invKey({number: b.number})] || [];
+    const rows = D.financial.filter(f => gs.some(g => { const n = (f["Document Name"] || "").trim(); return n === g.number || n.startsWith(g.number + "-"); }));
+    const fr = rows.length && mo ? rows.reduce((s, f) => s + (+f["Monthly " + FULL[mo.m - 1]] || 0), 0) : null;
+    return {...b, prog, mo, fy: mo ? mo.fy : "", status_date: inv.status_date || "", grant: gs.map(g => g.number).join(", "), fr,
+            frCat: fr == null ? "none" : fr === 0 ? "zero" : "money"};
+  });
+}
+function blocked() {
+  const all = blockedRows();
+  const rows = all.filter(r => (!bf.org || r.org === bf.org) && (!bf.prog || r.prog === bf.prog) && (!bf.fr || r.frCat === bf.fr)
+    && (!bf.checked || (bf.checked === "yes") === !!(notes[r.number] && notes[r.number].checked)));
+  const cnt = f => all.filter(f).length;
+  const orgs = [...new Set(all.map(r => r.org))].sort(), progs = [...new Set(all.map(r => r.prog))].sort();
+  const matrix = orgs.map(o => { const r = all.filter(x => x.org === o);
+    return {o, z: r.filter(x => x.frCat === "zero").length, m: r.filter(x => x.frCat === "money").length, n: r.filter(x => x.frCat === "none").length,
+            trcc: r.filter(x => x.prog === "TRCC").length, t: r.length}; });
+  const sampled = Object.values(notes).filter(n => n.checked).length;
+  const nt = r => notes[r.number] || {};
+  const frPill = r => r.frCat === "none" ? '<span class="pill none">• no FR row</span>'
+    : r.frCat === "zero" ? '<span class="pill info">$0</span>' : `<span class="pill warn">${money(r.fr)}</span>`;
+  const sel = (id, cur, opts) => `<select id="${id}"><option value="">${opts[0]}</option>${opts.slice(1).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  return `<h2>Blocked invoices</h2>
+  <p class="sub">The ${all.length} invoices GEARS won't show in the Modification Summary, next to what the SHSO Financial Report says for the same grant and month. Use it to sample in GEARS and confirm the cause.</p>
+  <div class="na" style="border-color:var(--warn);background:var(--warn-bg)"><b style="color:var(--warn)">! When sampling in GEARS:</b> open the invoice's landing page and <b>Status History</b> only.
+    Opening the <b>Financial Reimbursement</b> form records a save under your name (found 2026-11-02). The ↗ links open the landing page.</div>
+  <div class="tiles" style="margin-top:12px">
+    <div class="tile click" data-bf="fr:"><div class="k">Blocked invoices</div><div class="v">${all.length}</div><div class="n">${orgs.length} organizations</div></div>
+    <div class="tile click" data-bf="fr:zero"><div class="k">$0 in Financial Report</div><div class="v">${cnt(r => r.frCat === "zero")}</div><div class="n">nothing spent that month</div></div>
+    <div class="tile click" data-bf="fr:money"><div class="k">Money in Financial Report</div><div class="v">${cnt(r => r.frCat === "money")}</div><div class="n">real spending, detail blocked</div></div>
+    <div class="tile click" data-bf="fr:none"><div class="k">No Financial Report row</div><div class="v">${cnt(r => r.frCat === "none")}</div><div class="n">grant not in the report</div></div>
+    <div class="tile"><div class="k">Sampled by you</div><div class="v">${sampled}</div><div class="n">saved in this browser only</div></div>
+  </div>
+  <div class="card tw"><h4 style="margin:0 0 8px;font:600 14px var(--head)">By organization <span class="muted" style="font-weight:400">· click a row to filter</span></h4>
+    <table><thead><tr><th>Organization</th><th class="num">Blocked</th><th class="num">$0 in FR</th><th class="num">Money in FR</th><th class="num">No FR row</th><th class="num">of which TRCC</th></tr></thead><tbody>
+    ${matrix.map(x => `<tr class="row" data-bf="org:${esc(x.o)}"><td>${esc(x.o)}</td><td class="num">${x.t}</td><td class="num">${x.z}</td><td class="num">${x.m}</td><td class="num">${x.n}</td><td class="num">${x.trcc}</td></tr>`).join("")}
+    </tbody></table></div>
+  <div class="card">
+    <div class="filters">
+      ${sel("bforg", bf.org, ["All organizations", ...orgs.map(o => [o, o])])}
+      ${sel("bfprog", bf.prog, ["All programs", ...progs.map(p => [p, p])])}
+      ${sel("bffr", bf.fr, ["Any Financial Report", ["zero", "$0 in FR"], ["money", "Money in FR"], ["none", "No FR row"]])}
+      ${sel("bfchk", bf.checked, ["Sampled or not", ["yes", "Sampled"], ["no", "Not sampled"]])}
+      <span class="muted" style="align-self:center">${rows.length} shown</span>
+      <button id="bfexport" style="margin-left:auto;border:0;cursor:pointer" class="pill info">⇩ Download my notes (CSV)</button>
+    </div>
+    <div class="tw"><table><thead><tr><th>Sampled</th><th>Invoice</th><th>Organization</th><th>Prog</th><th>Month · FY</th><th>Status</th><th class="num">Financial Report</th><th>Grant</th><th>Your note</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><input type="checkbox" data-chk="${esc(r.number)}" ${nt(r).checked ? "checked" : ""} aria-label="sampled"></td>
+      <td class="mono" style="white-space:nowrap">${esc(r.number)}</td><td>${esc(r.org)}</td><td>${r.prog === "TRCC" ? '<span class="pill info">TRCC</span>' : esc(r.prog)}</td>
+      <td class="mono">${r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : ""} · FY${r.fy}</td><td>${statusPill(r.status)}</td><td class="num">${frPill(r)}</td>
+      <td class="mono" style="font-size:11.5px">${esc(r.grant) || '<span class="muted">—</span>'}</td>
+      <td><input data-note="${esc(r.number)}" value="${esc(nt(r).note || "")}" placeholder="what you saw" style="width:180px"></td>
+      <td><a href="${esc(r.url)}" target="_blank" rel="noopener" title="landing page only">↗</a></td></tr>`).join("")}
+    </tbody></table></div></div>
+  <div class="card"><h4 style="margin:0;font:600 14px var(--head)">Draft rule: zero-dollar invoices <span class="pill warn">for discussion</span></h4>
+    <ol style="margin:8px 0 0;padding-left:20px;line-height:1.6">
+      <li><b>A $0 invoice is a normal invoice.</b> This includes TRCC (AOT and VDH bill about every 3 months and send $0 invoices in between) and grantees with no spending that month, such as RCPS. It counts for due dates, late lists and the audit trail. The month shows "$0 claimed", not "missing".</li>
+      <li><b>Blocked invoice, $0 in the Financial Report</b> → treat it as a $0 invoice (rule 1). No detail is needed.</li>
+      <li><b>Blocked invoice, money in the Financial Report</b> → use the Financial Report amount for the month, and flag "invoice detail unavailable (GEARS error)" until the vendor fixes it.</li>
+    </ol>
+    <p class="sub" style="margin-top:8px">Rule 3 covers the ${cnt(r => r.frCat === "money")} invoices that really are missing information. Everything else becomes explainable once the rule exists.</p></div>`;
+}
+
+/* ── events ───────────────────────────────────────────────────── */
+$("#main").addEventListener("click", e => {
+  const go = e.target.closest("[data-go]");
+  if (go) { e.preventDefault(); const [v, c] = go.dataset.go.split(":"); view = v; if (c) state.cmp = c; render();
+    try { if (parent !== window && parent.ggmNav) parent.ggmNav("quality", v); } catch {} return; }
+  const c = e.target.closest("[data-c]"); if (c) { state.cmp = c.dataset.c; render(); return; }
+  const g = e.target.closest("[data-g]"); if (g) { state.grant = g.dataset.g; state.invoice = null; render(); return; }
+  const i = e.target.closest("[data-i]");
+  if (i) { state.invoice = state.invoice === i.dataset.i ? null : i.dataset.i; $("#gdetail").innerHTML = grantDetail();
+    document.querySelector("#invdetail")?.scrollIntoView({behavior: "smooth", block: "nearest"}); }
+});
+$("#main").addEventListener("input", e => {
+  if (e.target.id === "gq") { state.q = e.target.value; const pos = e.target.selectionStart; render(); const el = $("#gq"); el.focus(); el.setSelectionRange(pos, pos); }
+});
+$("#main").addEventListener("change", e => {
+  if (e.target.id === "gfy") { state.fy = e.target.value; state.grant = null; render(); }
+  if (e.target.id === "gpr") { state.prog = e.target.value; state.grant = null; render(); }
+});
+
+
+$("#main").addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.chk) { (notes[t.dataset.chk] ||= {}).checked = t.checked; saveNotes(); return; }
+  if (t.dataset.note != null) { (notes[t.dataset.note] ||= {}).note = t.value; saveNotes(); return; }
+  const map = {bforg: "org", bfprog: "prog", bffr: "fr", bfchk: "checked"};
+  if (map[t.id]) { bf[map[t.id]] = t.value; render(); }
+});
+$("#main").addEventListener("click", e => {
+  const f = e.target.closest("[data-bf]");
+  if (f) { const [k, ...v] = f.dataset.bf.split(":"); bf = {org: "", prog: "", fr: "", checked: ""}; bf[k] = v.join(":"); render(); return; }
+  if (e.target.id === "bfexport") {
+    const rows = blockedRows(), q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = ["Invoice,Organization,Program,Month,FY,Status,Financial Report amount,Grant,Sampled,Note"]
+      .concat(rows.map(r => [r.number, r.org, r.prog, r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : "", r.fy, r.status, r.fr ?? "", r.grant,
+        (notes[r.number] || {}).checked ? "yes" : "", (notes[r.number] || {}).note || ""].map(q).join(","))).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
+    a.download = "blocked_invoices_sampling.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+});
+
+/* ── load ─────────────────────────────────────────────────────── */
+(async () => {
+  try {
+    const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
+    D = await (await fetch("../api/" + man.current, {cache: "no-store"})).json();
+    // Blocked documents come from the dataset itself (detail_blocked, set by the pipeline since
+    // 2026-11-08 and cleared when the weekly retry reads the document). The 2026-11-02 CSV is
+    // kept only as the fallback for an older dataset that has no flag.
+    let n = 0;
+    const fromData = [];
+    for (const [kind, L] of [["grant", D.grants], ["invoice", D.invoices], ["qtr", D.qtrs]]) for (const x of L) {
+      x.guid = (x.guid || "").toLowerCase() || "doc-" + (n++);
+      if (x.detail_blocked) { missing.add(x.guid); fromData.push({kind, number: String(x.number || "").trim(), org: x.organization, status: x.status, url: x.url}); }
+    }
+    if (fromData.length) BLK = fromData;
+    else {
+      const key = s => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+      const blocked = new Set();
+      try { const txt = await (await fetch("../docs/GEARS-MODSUM-ERROR-documents.csv", {cache: "no-store"})).text();
+        const parse = l => { const out = []; let cur = "", q = false;
+          for (const ch of l) { if (ch === '"') q = !q; else if (ch === "," && !q) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+        txt.split(/\r?\n/).slice(1).filter(Boolean).forEach(l => { const c = parse(l);
+          BLK.push({kind: c[0], number: c[1].trim(), org: c[2], status: c[3], url: c[5]}); blocked.add(key(c[1])); }); } catch {}
+      for (const L of [D.grants, D.invoices, D.qtrs]) for (const x of L) if (blocked.has(key(x.number))) missing.add(x.guid);
+    }
+    $("#fresh").textContent = `Data built ${new Date(D.generated).toLocaleString()} · ${man.current}`;
+    render();
+  } catch (err) {
+    $("#main").innerHTML = `<div class="na"><b>Could not load the data.</b> Open this page through the local server (see the note in the file), not by double-clicking it. ${esc(err.message)}</div>`;
+  }
+})();
+window.ggm = {show: v => { view = v; if (D) render(); }, views: VIEWS};
+</script>
+</body>
+</html>

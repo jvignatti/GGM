@@ -45,8 +45,8 @@ flowchart TD
 | **A** | 7 ReportBuilder grids: AOT Monitoring/Reporting, AOT Requisitions/Claims/Invoices, SHSO Financial Report, Application Status Report, Status Report, **Organization Details Report** ⚠, Supervisors Report | one CSV each in `v3/data/` | works |
 | **B** | Application Search (CustomSearch, 4 pages) | `grant_register.csv` | works |
 | **C** | nothing (offline) | `register_changes.json` | works |
-| **C2** | nothing (offline) | `change_plan.json` | works, **but nothing uses the plan** |
-| **D** | every grant's landing page | `grant_budgets.csv` | works, **but re-reads all grants every run** |
+| **C2** | — | — | **removed 2026-11-11** (the cycle diffs the reports against `data/snapshots/`; AUDIT-2026-11-11 E10) |
+| **D** | — | — | **removed 2026-11-11** (the Modification Summary carries every budget field) |
 | **E** | — | — | dropped (the reports carry the URLs) |
 | **F** | invoice FR forms | — | **not in the script**: lives in `_probe/fr_cdp.py` |
 | **G** | nothing (offline) | the published dataset | works, **but depends on the old pipeline's files** |

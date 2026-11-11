@@ -113,3 +113,20 @@ def test_publish_gated_on_failed_stage(m, tmp_path, monkeypatch):
     m.publish_dataset({"schema": 2, "generated": "t1", "grants": []}, {"a": True})
     m.publish_dataset({"schema": 2, "generated": "t2", "grants": []}, {"a": False})
     assert json.loads((tmp_path / "manifest.json").read_text())["generated"] == "t1"
+
+
+# 2026-11-11 audit: the DRE Financial Reimbursement form names its cells
+# lblBgt<Cat>DRE / monAdjBgt<Cat>DRE / lblPE<Cat>DRE / monCPE<Cat>DRE / lblBal<Cat>DRE
+# (plus lbl*FedShare). The bare EDUC/EE pattern missed all of them, so 133 readable
+# DRE invoices published with buckets == {} and every view showed "—" for DRE.
+def test_invoice_buckets_dre(m):
+    fields = {"lblBgtSalariesDRE": "$57,130.00", "monAdjBgtSalariesDRE": "$0.00", "lblPESalariesDRE": "$5,786.89",
+              "monCPESalariesDRE": "$463.94", "lblBalSalariesDRE": "$50,879.17",
+              "lblBgtTotalDRE": "$72,599.50", "monCPETotalDRE": "$533.53",
+              "lblBgtFedShare": "$72,599.50", "lblCPEFedShare": "$533.53", "lblBalFedShare": "$66,279.08",
+              "lblGrantPayment": "$533.53", "lblPeriodBegin": "01/01/2025", "txtBSP": "3"}
+    b = m.invoice_buckets(fields)
+    assert b["SalariesDRE"] == {"bgt": 57130.0, "adj": 0.0, "prior": 5786.89, "current": 463.94, "balance": 50879.17}
+    assert b["TotalDRE"] == {"bgt": 72599.5, "current": 533.53}
+    assert b["FedShare"] == {"bgt": 72599.5, "current": 533.53, "balance": 66279.08}
+    assert "GrantPayment" not in b and "PeriodBegin" not in b

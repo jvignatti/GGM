@@ -82,3 +82,17 @@ def test_fetch_org(m, fixture, no_settle):
     assert org["org"]["city"] == "Testville"
     assert org["insurance"]["year"] == "2027"
     assert any("keyID=6eabca77-0000-0000-0000-000000000000" in v for v in page.visits)
+
+
+def test_page_timeout_is_a_failed_document_not_a_crash(m, fixture, no_settle):
+    from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+    class HangingPage(FakePage):
+        async def goto(self, url, timeout=None):
+            self.visits.append(url)
+            raise PlaywrightTimeout("Page.goto: Timeout 25000ms exceeded.")
+
+    page = HangingPage({})
+    doc = asyncio.run(m.fetch_document(page, "EE-INV-Jul-2026-TestTown-00099", LANDING, {"full", "history"}))
+    assert doc is None
+    assert page.visits.count(LANDING) == 2

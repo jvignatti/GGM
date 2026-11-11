@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GGM Dashboard</title>
+<!-- GENERAL DASHBOARD PROTOTYPE (2026-11-02). Local only: served from 127.0.0.1, reads
+     ../api/ggm_data_<date>.json. No request leaves this machine. Charts are plain SVG
+     (no CDN) so the page works offline and under a strict CSP. -->
+<style>
+:root{
+  --primary:#0F172A;--accent:#0369A1;--accent-light:#E0F2FE;--bg:#F8FAFC;--surface:#FFFFFF;--surface2:#F1F5F9;--surface3:#E8ECF1;
+  --border:#E2E8F0;--border-strong:#CBD5E1;--text:#020617;--text-2:#475569;--muted:#64748B;--grid:#E2E8F0;
+  --good:#0ca30c;--good-bg:#DCFCE7;--good-ink:#15803D;--warn:#fab219;--warn-bg:#FEF3C7;--warn-ink:#92400E;
+  --serious:#ec835a;--crit:#d03b3b;--crit-bg:#FEE2E2;--crit-ink:#B91C1C;
+  --p-EDUC:#2a78d6;--p-EE:#eb6834;--p-DRE:#1baf7a;--p-TRCC:#eda100;--neutral:#94A3B8;
+  --radius:6px;--radius-lg:10px;--shadow:0 1px 3px rgba(15,23,42,.1),0 1px 2px rgba(15,23,42,.06);
+  --sans:"Source Sans 3","Segoe UI",system-ui,sans-serif;--head:"Lexend","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;--surface3:#334155;
+  --border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--grid:#334155;
+  --good-bg:#14532D;--good-ink:#4ADE80;--warn-bg:#78350F;--warn-ink:#FCD34D;--crit-bg:#7F1D1D;--crit-ink:#F87171;
+  --p-EDUC:#3987e5;--p-EE:#d95926;--p-DRE:#199e70;--p-TRCC:#c98500;--neutral:#64748B}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;--surface3:#334155;
+  --border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--grid:#334155;
+  --good-bg:#14532D;--good-ink:#4ADE80;--warn-bg:#78350F;--warn-ink:#FCD34D;--crit-bg:#7F1D1D;--crit-ink:#F87171;
+  --p-EDUC:#3987e5;--p-EE:#d95926;--p-DRE:#199e70;--p-TRCC:#c98500;--neutral:#64748B}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+header{position:sticky;top:0;z-index:5;background:var(--primary);color:#fff;display:flex;align-items:center;gap:14px;padding:8px 20px;flex-wrap:wrap}
+header h1{font:600 16px var(--head);margin:0}
+.proto{font:500 11px var(--head);background:#f59e0b;color:#0b0b0b;border-radius:4px;padding:2px 6px}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{background:none;border:0;color:#cbd5e1;font:500 13px var(--head);padding:7px 11px;border-radius:6px;cursor:pointer}
+nav button.on{background:rgba(255,255,255,.15);color:#fff}
+.hctl{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12.5px;color:#cbd5e1}
+.hctl select{background:#1e293b;color:#fff;border:1px solid #475569}
+.hctl a{color:#93c5fd}
+main{max-width:1320px;margin:0 auto;padding:18px 16px 60px}
+h2{font:600 17px var(--head);margin:24px 0 2px}h2:first-child{margin-top:2px}
+h3{font:600 14px var(--head);margin:0}
+.sub{color:var(--muted);margin:2px 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px;box-shadow:var(--shadow)}
+.tile .k{font:500 11.5px var(--head);color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.tile .v{font:600 25px var(--head);margin-top:2px;white-space:nowrap}
+.tile .n{font-size:12px;color:var(--text-2)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;box-shadow:var(--shadow);margin-top:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:980px){.row2{grid-template-columns:1fr}}
+.chead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.chead .sp{margin-left:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin:6px 0 4px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{background:var(--surface2);text-align:left;font:600 12px var(--head);color:var(--text-2);padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0}
+th.s{cursor:pointer}th.s:hover{color:var(--accent)}
+td{padding:6px 9px;border-bottom:1px solid var(--border);vertical-align:middle}
+td.num,th.num{text-align:right;font-family:var(--mono);font-size:12px;white-space:nowrap}
+.mono{font-family:var(--mono);font-size:12px}
+.scroll{max-height:620px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius)}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 8px;font:500 11.5px var(--head);white-space:nowrap}
+.pill.good{background:var(--good-bg);color:var(--good-ink)}.pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.pill.bad{background:var(--crit-bg);color:var(--crit-ink)}.pill.info{background:var(--accent-light);color:var(--accent)}.pill.none{background:var(--surface2);color:var(--muted)}
+.bar{height:10px;background:var(--surface3);border-radius:4px;position:relative;min-width:70px}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--p-EDUC)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+input,select,button.tg{font:13px var(--sans);padding:5px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text)}
+button.tg{cursor:pointer}button.tg.on{background:var(--accent);border-color:var(--accent);color:#fff}
+input[type=search]{min-width:220px;flex:1}
+svg text{fill:var(--text-2);font:11px var(--sans)}
+svg .lbl{fill:var(--text);font:12px var(--sans)}
+svg .val{fill:var(--text-2);font:11px var(--mono)}
+svg .axis{stroke:var(--border-strong)}svg .gridl{stroke:var(--grid)}
+.lnk{fill-opacity:.38;transition:fill-opacity .12s}.lnk:hover{fill-opacity:.7}
+.heat td.c{width:56px;height:30px;text-align:center;font:11.5px var(--mono);border:2px solid var(--surface);border-radius:4px;padding:0}
+.heat td.org{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.c-on{background:var(--good-bg);color:var(--good-ink)}.c-late{background:var(--warn-bg);color:var(--warn-ink)}
+.c-blk{background:repeating-linear-gradient(45deg,var(--surface3) 0 4px,transparent 4px 7px);color:var(--muted)}
+.c-open{background:var(--accent-light);color:var(--accent)}.c-none{background:transparent}
+.tip{position:fixed;pointer-events:none;background:#0F172A;color:#fff;font-size:12px;padding:6px 9px;border-radius:6px;z-index:30;max-width:320px;box-shadow:var(--shadow);line-height:1.4}
+.muted{color:var(--muted)}a{color:var(--accent)}
+.note{font-size:12.5px;color:var(--text-2);background:var(--surface2);border-radius:var(--radius);padding:8px 10px;margin-top:8px}
+</style>
+<link rel="stylesheet" href="./theme.css">
+<script>if (top !== self) document.documentElement.classList.add("embed");</script>
+</head>
+<body>
+<header>
+  <h1>GGM · Highway Safety Grants</h1><span class="proto">PROTOTYPE</span>
+  <nav id="nav"></nav>
+  <div class="hctl"><label>Fiscal year <select id="fy"></select></label><a href="index.html">data-quality views ↗</a></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<div class="tip" id="tip" hidden></div>
+<script>
+"use strict";
+/* ═══ helpers ═══════════════════════════════════════════════════════ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => n == null || isNaN(n) ? "—" : "$" + Math.round(n).toLocaleString("en-US");
+const kmoney = n => n == null ? "—" : Math.abs(n) >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : Math.abs(n) >= 1e3 ? "$" + (n / 1e3).toFixed(0) + "K" : "$" + Math.round(n);
+const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const days = (a, b) => (b - a) / 864e5;
+const PROGS = ["EDUC", "EE", "DRE", "TRCC"];
+const PNAME = {EDUC: "Education (EDUC)", EE: "Enforcement (EE)", DRE: "Drug Recognition (DRE)", TRCC: "Traffic Records (TRCC)"};
+const pcol = p => `var(--p-${PROGS.includes(p) ? p : "EDUC"})`;
+const MON3 = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONF = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const FYM = [10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const gearsDate = s => { const m = /(\d+)\/(\d+)\/(\d{4})\s+(\d+):(\d+):(\d+)\s*(AM|PM)/i.exec(s || ""); if (!m) return null;
+  let h = +m[4] % 12; if (/PM/i.test(m[7])) h += 12; return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]); };
+const isoDue = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59) : null; };
+const tip = $("#tip");
+document.addEventListener("mousemove", e => { const t = e.target.closest("[data-tip]"); if (!t) { tip.hidden = true; return; }
+  tip.innerHTML = t.dataset.tip; tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px"; });
+
+/* ═══ model ═════════════════════════════════════════════════════════ */
+let D, M, FY = "2026", view = "summary";
+const st = {gq: "", gprog: "", gstat: "", gsort: ["award", -1], osort: ["award", -1], wf: "invoice", heatProg: ""};
+function build() {
+  const norm = s => String(s || "").replace(/\s+/g, " ").trim();
+  // grant → award (FAIN, sum of all funding lines) and funding sources
+  const fain = {}; D.fain.forEach(f => { const k = norm(f["Application ID"]); const lines = [];
+    for (const n of "1234") { const a = parseFloat(f["Amount " + n]); if (a > 0) { const c = f["CFDA " + n] || "", p = c.split(" - ");
+      lines.push({src: p.length > 2 ? p.slice(2).join(" ").replace(/Countermeasures|Programs?/g, "").trim() : (p[1] || c || "Unknown"), amt: a}); } }
+    fain[k] = lines; });
+  // Financial Report: ALL rows per grant (EE has several; amendments carry -1)
+  const fr = {}; D.financial.forEach(f => { const n = norm(f["Document Name"]); (fr[n] ||= []).push(f); });
+  const frFor = num => Object.keys(fr).filter(n => n === num || n.startsWith(num + "-")).flatMap(n => fr[n]);
+  // Award = the agreement's cumulative total on its LATEST version (Modification Summary, last value of
+  // AllFundsTotalCumulative). FAIN only carries the original funding lines, so amendments that change the
+  // budget are invisible there. FAIN stays as the fallback and as the "original" figure.
+  const cash = x => { if (Array.isArray(x)) x = x[x.length - 1]; const v = parseFloat(String(x ?? "").replace(/[$,\s]/g, "")); return isNaN(v) ? null : v; };
+  const grants = D.grants.map(g => { const num = norm(g.number), rows = frFor(num), f = g.fields || {};
+    const fainLines = fain[num] || [], original = fainLines.reduce((s, l) => s + l.amt, 0);
+    const cum = cash(f.AllFundsTotalCumulative), award = cum > 0 ? cum : original;
+    const amendNo = /^A\d+$/.test(String(f["Amendment#"] || "").trim()) ? String(f["Amendment#"]).trim() : (/-\d+$/.test(num) ? "A" + num.split("-").pop() : "");
+    // funding-source lines scaled to the amended total (FAIN doesn't say which source the increase came from)
+    const lines = original > 0 && award !== original ? fainLines.map(l => ({...l, amt: l.amt * award / original})) : fainLines;
+    return {...g, num, award, original, amended: Math.abs(award - original) > 0.5, amendNo, lines, frRows: rows,
+      spent: rows.length ? rows.reduce((s, f) => s + (+f["Total Monthly"] || 0), 0) : null,
+      month: FYM.map(m => rows.reduce((s, f) => s + (+f["Monthly " + MONF[m - 1]] || 0), 0)),
+      orgCode: (num.split("-")[2] || "").trim()}; });
+  const byNum = Object.fromEntries(grants.map(g => [g.num, g]));
+  const gkey = {}; grants.forEach(g => (gkey[`${g.program}|${g.orgCode}|${g.fiscal_year}`] ||= []).push(g));
+  // invoices: period from the number (year = FISCAL year), due = 7th of the following month
+  const invoices = D.invoices.map(i => { const num = norm(i.number), m = /-INV-([A-Z][a-z]{2})-(\d{4})-(.+)-\d+$/.exec(num);
+    const mo = m ? MON3.indexOf(m[1]) + 1 : 0, fy = m ? +m[2] : 0, y = mo >= 10 ? fy - 1 : fy;
+    // due: the pipeline's date (7th of next month + catch-up/freeze rules), same one Needs attention uses
+    const due = i.due ? isoDue(i.due) : mo ? new Date(mo === 12 ? y + 1 : y, mo === 12 ? 0 : mo, 7, 23, 59) : null;
+    const pg = norm((i.parent_grant || "").split("|")[0]);
+    const g = byNum[pg] || (gkey[`${num.split("-")[0]}|${m ? m[3].trim() : ""}|${fy}`] || [])[0];
+    const h = i.history || [], at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
+    const sub = at("Invoice Submitted"), paid = at("Payment Processed");
+    const b = i.buckets || {}, tot = (b.TotalTotal || b.Total || b.FedShare || {}).current;
+    return {...i, num, prog: num.split("-")[0], mo, fy: String(fy), cy: y, due, grant: g, org: norm(i.organization), sub, paid,
+      blocked: !!i.detail_blocked, sentBack: h.some(t => /Modifications Required/.test(t.status)),
+      onTime: sub && due ? sub <= due : null, amount: tot ?? null}; });
+  const qtrs = D.qtrs.map(q => { const num = norm(q.number), m = /QTR(\d)-(\d{4})/.exec(num), h = q.history || [];
+    const at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
+    const qn = m ? +m[1] : 0, fy = m ? +m[2] : 0, endM = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9}[qn], ey = endM === 12 ? fy - 1 : fy;
+    const due = q.due ? isoDue(q.due) : endM ? new Date(endM === 12 ? ey + 1 : ey, endM === 12 ? 0 : endM, 7, 23, 59) : null, sub = at("Progress Report Submitted");
+    return {...q, num, prog: num.split(/-|QTR/)[0], fy: String(fy), q: qn, org: norm(q.organization), due, sub,
+      sentBack: h.some(t => /Modifications Required/.test(t.status)), onTime: sub && due ? sub <= due : null}; });
+  M = {grants, invoices, qtrs, orgs: D.orgs, fys: [...new Set(grants.map(g => g.fiscal_year))].sort()};
+}
+
+/* ═══ SVG primitives ════════════════════════════════════════════════ */
+function sankey(nodes, links, {w = 1180, h = 460, colorOf = () => "var(--neutral)", fmt = v => v.toLocaleString(), unit = ""} = {}) {
+  // nodes: [{id, label, col}], links: [{s, t, v}] (col(s) < col(t))
+  const N = Object.fromEntries(nodes.map(n => [n.id, {...n, in: 0, out: 0, inL: [], outL: []}]));
+  links = links.filter(l => l.v > 0 && N[l.s] && N[l.t]);
+  links.forEach(l => { N[l.s].out += l.v; N[l.t].in += l.v; N[l.s].outL.push(l); N[l.t].inL.push(l); });
+  const live = Object.values(N).filter(n => n.in || n.out); live.forEach(n => n.v = Math.max(n.in, n.out));
+  const cols = [...new Set(live.map(n => n.col))].sort((a, b) => a - b), pad = 10, nw = 12, top = 8, labW = 170;
+  const colX = c => labW * 0 + (cols.indexOf(c) / Math.max(1, cols.length - 1)) * (w - nw - labW * 2) + labW;
+  const byCol = cols.map(c => live.filter(n => n.col === c).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.v - a.v));
+  const k = Math.min(...byCol.map(cs => (h - top * 2 - pad * (cs.length - 1)) / cs.reduce((s, n) => s + n.v, 0)));
+  byCol.forEach(cs => { let y = top; cs.forEach(n => { n.x = colX(n.col); n.y = y; n.h = Math.max(1.5, n.v * k); y += n.h + pad; }); });
+  live.forEach(n => { n.outL.sort((a, b) => N[a.t].y - N[b.t].y); n.inL.sort((a, b) => N[a.s].y - N[b.s].y);
+    let y = n.y; n.outL.forEach(l => { l.sy = y; y += l.v * k; }); y = n.y; n.inL.forEach(l => { l.ty = y; y += l.v * k; }); });
+  const paths = links.map(l => { const s = N[l.s], t = N[l.t], x0 = s.x + nw, x1 = t.x, th = l.v * k, xm = (x0 + x1) / 2;
+    return `<path class="lnk" fill="${colorOf(l, s, t)}" d="M${x0},${l.sy}C${xm},${l.sy} ${xm},${l.ty} ${x1},${l.ty}L${x1},${l.ty + th}C${xm},${l.ty + th} ${xm},${l.sy + th} ${x0},${l.sy + th}Z"
+      data-tip="${esc(s.label)} → ${esc(t.label)}<br><b>${fmt(l.v)}</b>${unit}"></path>`; }).join("");
+  const last = cols[cols.length - 1];
+  const rects = live.map(n => { const right = n.col === last, lx = right ? n.x + nw + 6 : n.x - 6, anc = right ? "start" : "end";
+    const lab = n.h > 9 ? `<text class="lbl" x="${lx}" y="${n.y + n.h / 2 - (n.h > 24 ? 6 : 0)}" dy=".35em" text-anchor="${anc}">${esc(n.label.length > 30 ? n.label.slice(0, 29) + "…" : n.label)}</text>
+      ${n.h > 24 ? `<text class="val" x="${lx}" y="${n.y + n.h / 2 + 8}" dy=".35em" text-anchor="${anc}">${fmt(n.v)}</text>` : ""}` : "";
+    return `<rect x="${n.x}" y="${n.y}" width="${nw}" height="${n.h}" rx="2" fill="${n.color || "var(--text-2)"}" data-tip="${esc(n.label)}<br><b>${fmt(n.v)}</b>${unit}"></rect>${lab}`; }).join("");
+  return `<div class="tw"><svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:760px" role="img">${paths}${rects}</svg></div>`;
+}
+function stackedBars(cats, series, {h = 230, fmt = kmoney} = {}) {
+  // cats: labels; series: [{name, color, vals[]}]
+  const w = 1180, l = 56, r = 8, t = 10, b = 26, tot = cats.map((_, i) => series.reduce((s, x) => s + (x.vals[i] || 0), 0));
+  const max = Math.max(1, ...tot), nice = Math.pow(10, Math.floor(Math.log10(max))), top = Math.ceil(max / nice) * nice;
+  const bw = (w - l - r) / cats.length, y = v => t + (h - t - b) * (1 - v / top);
+  let g = ""; for (let i = 0; i <= 4; i++) { const v = top * i / 4; g += `<line class="gridl" x1="${l}" x2="${w - r}" y1="${y(v)}" y2="${y(v)}"/><text x="${l - 6}" y="${y(v)}" dy=".35em" text-anchor="end">${fmt(v)}</text>`; }
+  cats.forEach((c, i) => { let base = 0; const x = l + i * bw + bw * .18, ww = bw * .64;
+    series.forEach(s => { const v = s.vals[i] || 0; if (!v) return; const y0 = y(base + v), hh = y(base) - y(base + v);
+      g += `<rect x="${x}" y="${y0 + 1}" width="${ww}" height="${Math.max(0, hh - 2)}" fill="${s.color}" rx="2" data-tip="${esc(c)} · ${esc(s.name)}<br><b>${money(v)}</b>"></rect>`; base += v; });
+    if (tot[i]) g += `<text class="val" x="${x + ww / 2}" y="${y(tot[i]) - 4}" text-anchor="middle">${fmt(tot[i])}</text>`;
+    g += `<text x="${x + ww / 2}" y="${h - 8}" text-anchor="middle">${esc(c)}</text>`; });
+  return `<div class="tw"><svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:640px">${g}<line class="axis" x1="${l}" x2="${w - r}" y1="${y(0)}" y2="${y(0)}"/></svg></div>`;
+}
+function hbars(items, {fmt = v => v, color = "var(--p-EDUC)", w = 560, rowH = 24, labW = 210} = {}) {
+  const max = Math.max(1, ...items.map(i => i.v)), h = items.length * rowH + 6;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%">${items.map((it, k) => { const y = k * rowH + 3, bw = (w - labW - 70) * it.v / max;
+    return `<text class="lbl" x="${labW - 8}" y="${y + rowH / 2}" dy=".35em" text-anchor="end">${esc(it.label.length > 32 ? it.label.slice(0, 31) + "…" : it.label)}</text>
+      <rect x="${labW}" y="${y + 4}" width="${Math.max(1, bw)}" height="${rowH - 8}" rx="3" fill="${it.color || color}" data-tip="${esc(it.label)}<br><b>${fmt(it.v)}</b>${it.tip ? "<br>" + it.tip : ""}"></rect>
+      <text class="val" x="${labW + bw + 6}" y="${y + rowH / 2}" dy=".35em">${fmt(it.v)}</text>`; }).join("")}</svg>`;
+}
+const progLegend = () => `<div class="legend">${PROGS.map(p => `<span><span class="sw" style="background:${pcol(p)}"></span>${PNAME[p]}</span>`).join("")}</div>`;
+const tableToggle = (id, html) => `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12.5px">Show as table</summary><div class="tw" id="${id}">${html}</div></details>`;
+
+/* ═══ views ═════════════════════════════════════════════════════════ */
+const VIEWS = {summary: "Summary", money: "Money flow", workflow: "Workflows", orgs: "Organizations", grants: "Grants", enforce: "Enforcement"};
+const fyG = () => M.grants.filter(g => g.fiscal_year === FY), fyI = () => M.invoices.filter(i => i.fy === FY), fyQ = () => M.qtrs.filter(q => q.fy === FY);
+
+function summary() {
+  const G = fyG(), I = fyI(), Q = fyQ(), award = G.reduce((s, g) => s + g.award, 0), spentG = G.filter(g => g.spent != null), spent = spentG.reduce((s, g) => s + g.spent, 0);
+  const paid = I.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid)), withSub = I.filter(i => i.onTime != null);
+  const tile = (k, v, n) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+  const monthly = PROGS.map(p => ({name: PNAME[p], color: pcol(p), vals: FYM.map((_, k) => G.filter(g => g.program === p).reduce((s, g) => s + g.month[k], 0))}));
+  const byProg = PROGS.map(p => { const gs = G.filter(g => g.program === p); return {p, n: gs.length, award: gs.reduce((s, g) => s + g.award, 0), spent: gs.reduce((s, g) => s + (g.spent || 0), 0)}; });
+  return `<h2>FY${FY} at a glance</h2><p class="sub">Federal fiscal year Oct ${+FY - 1} – Sep ${FY}. Awards from each agreement's latest version (amendments included), spending from the SHSO Financial Report, timing from each document's GEARS status history.</p>
+  <div class="tiles">
+    ${tile("Awarded (as amended)", kmoney(award), `${G.length} grants · ${G.filter(g => g.status === "Agreement Executed").length} executed · ${G.filter(g => g.amended).length} amended +${kmoney(G.reduce((s, g) => s + g.award - g.original, 0))}`)}
+    ${tile("Spent (Financial Report)", spentG.length ? kmoney(spent) : "—", spentG.length ? `${pct(spent, spentG.reduce((s, g) => s + g.award, 0))} of their awards` : "not in the report yet")}
+    ${tile("Invoices", I.length, `${I.filter(i => i.status === "Payment Processed").length} paid · ${I.filter(i => i.blocked).length} detail blocked`)}
+    ${tile("Submitted on time", withSub.length ? pct(withSub.filter(i => i.onTime).length, withSub.length) : "—", `of ${withSub.length} invoices with a submit date`)}
+    ${tile("Submit → paid", paid.length ? Math.round(median(paid)) + " days" : "—", "median, invoices")}
+    ${tile("Sent back", pct(I.filter(i => i.sentBack).length, I.length), "of invoices needed fixes")}
+    ${tile("Progress reports", Q.length, `${Q.filter(q => q.status === "Progress Report Complete").length} complete`)}
+  </div>
+  <div class="card"><div class="chead"><h3>Spending by month</h3><span class="muted">SHSO Financial Report, federal share, by program</span></div>${progLegend()}
+    ${stackedBars(FYM.map(m => MON3[m - 1]), monthly)}
+    ${tableToggle("t-month", `<table><thead><tr><th>Program</th>${FYM.map(m => `<th class="num">${MON3[m - 1]}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>${monthly.map(s => `<tr><td>${s.name}</td>${s.vals.map(v => `<td class="num">${v ? kmoney(v) : ""}</td>`).join("")}<td class="num">${kmoney(s.vals.reduce((a, b) => a + b, 0))}</td></tr>`).join("")}</tbody></table>`)}</div>
+  <div class="row2">
+    <div class="card"><h3>Awarded vs spent by program</h3><p class="sub">Bar = spent; full width = awarded.</p>
+      <table><thead><tr><th>Program</th><th class="num">Grants</th><th class="num">Awarded</th><th class="num">Spent</th><th style="width:34%">Used</th></tr></thead><tbody>
+      ${byProg.map(r => `<tr><td><span class="sw" style="background:${pcol(r.p)}"></span>${PNAME[r.p]}</td><td class="num">${r.n}</td><td class="num">${kmoney(r.award)}</td><td class="num">${kmoney(r.spent)}</td>
+        <td><div class="bar" data-tip="${PNAME[r.p]}: ${pct(r.spent, r.award)} used"><i style="width:${r.award ? Math.min(100, r.spent / r.award * 100) : 0}%;background:${pcol(r.p)}"></i></div></td></tr>`).join("")}</tbody></table></div>
+    <div class="card"><h3>Needs attention now</h3><p class="sub">Live lists. Details in <a href="../index.html#attention" target="_top" onclick="try { if (parent !== window && parent.ggmNav) { parent.ggmNav('quality', 'compliance'); return false; } } catch (e) {}">Needs attention</a>.</p>
+      ${hbars([["Late (past due, with grantee)", D.compliance.late.length, "var(--warn)"], ["Sent back to grantee", D.compliance.sent_back.length, "var(--serious)"],
+        ["Waiting on SHSO", D.compliance.waiting_shso.length, "var(--p-EDUC)"], ["Delinquent grants", D.compliance.delinquent.length, "var(--crit)"],
+        ["Insurance expiring / expired", D.compliance.insurance.length, "var(--warn)"]].map(([label, v, color]) => ({label, v, color})), {w: 560})}</div>
+  </div>`;
+}
+
+function moneyView() {
+  const G = fyG().filter(g => g.award > 0);
+  const orgTot = {}; G.forEach(g => orgTot[g.organization] = (orgTot[g.organization] || 0) + g.award);
+  const top = Object.entries(orgTot).sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0]);
+  const orgId = o => top.includes(o) ? "o:" + o : "o:Other";
+  const nodes = [], links = {}; const add = (s, t, v) => { const k = s + "→" + t; links[k] = (links[k] || 0) + v; };
+  const srcs = new Set();
+  G.forEach(g => { g.lines.forEach(l => { srcs.add(l.src); add("s:" + l.src, "p:" + g.program, l.amt); });
+    add("p:" + g.program, orgId(g.organization), g.award);
+    const sp = Math.min(g.award, g.spent || 0); add(orgId(g.organization), "x:spent", sp);
+    add(orgId(g.organization), g.spent == null ? "x:nyr" : "x:left", g.award - sp); });
+  srcs.forEach(s => nodes.push({id: "s:" + s, label: s, col: 0, color: "var(--text-2)"}));
+  PROGS.forEach(p => nodes.push({id: "p:" + p, label: PNAME[p], col: 1, color: pcol(p)}));
+  top.forEach(o => nodes.push({id: "o:" + o, label: o, col: 2, color: "var(--text-2)"})); nodes.push({id: "o:Other", label: `Other organizations (${Object.keys(orgTot).length - top.length})`, col: 2, color: "var(--neutral)", order: 99});
+  nodes.push({id: "x:spent", label: "Spent", col: 3, color: "var(--good)", order: 0}, {id: "x:left", label: "Not yet spent", col: 3, color: "var(--neutral)", order: 1},
+    {id: "x:nyr", label: "Not in Financial Report yet", col: 3, color: "var(--surface3)", order: 2});
+  const progOfLink = (l, s, t) => s.id.startsWith("p:") ? pcol(s.id.slice(2)) : t.id.startsWith("p:") ? pcol(t.id.slice(2)) : "var(--neutral)";
+  const L = Object.entries(links).map(([k, v]) => { const [s, t] = k.split("→"); return {s, t, v}; });
+  const total = G.reduce((s, g) => s + g.award, 0);
+  return `<h2>Money flow · FY${FY}</h2><p class="sub">Federal funding source → program → organization → spent or not. ${kmoney(total)} awarded to ${G.length} grants. Hover any band for the amount.</p>
+  <div class="card">${progLegend()}${sankey(nodes, L, {h: 560, colorOf: progOfLink, fmt: money})}
+    <div class="note">Funding sources are the CFDA lines in the FAIN report (one grant can draw on several). "Spent" is the SHSO Financial Report total; FY${FY} grants without a Financial Report row show as "not in Financial Report yet".</div></div>
+  <div class="card"><h3>Largest awards</h3>${hbars(G.sort((a, b) => b.award - a.award).slice(0, 15).map(g => ({label: g.num, v: g.award, color: pcol(g.program),
+     tip: `${esc(g.organization)}<br>spent ${g.spent == null ? "n/a" : money(g.spent)}`})), {fmt: kmoney, w: 1180, labW: 290})}</div>`;
+}
+
+function workflowView() {
+  const defs = {
+    invoice: {items: fyI(), title: "Invoices", stages: [
+      [/In Process/i, "Created", 0], [/^Invoice Submitted/, "Submitted", 1], [/Program Coordinator/, "Coordinator review", 2],
+      [/Modifications Required/, "Sent back to grantee", 3], [/Modifications Submitted/, "Resubmitted", 4], [/Program Administrator/, "Administrator review", 5],
+      [/Accounts Payable/, "Accounts payable", 6], [/Payment Processed/, "Paid", 7]]},
+    qtr: {items: fyQ(), title: "Progress reports", stages: [[/In Process/i, "Created", 0], [/Submitted/, "Submitted", 1], [/in Review/i, "In review", 2],
+      [/Modifications Required/, "Sent back to grantee", 3], [/Complete/, "Complete", 4]]},
+    grant: {items: fyG(), title: "Grants", stages: [[/Application in Process/i, "Application started", 0], [/Application Submitted/, "Submitted", 1],
+      [/Application In Review/, "Application review", 2], [/Denied/, "Denied", 3], [/Review Complete/, "Review complete", 3], [/Risk Assessment/, "Risk assessment", 4],
+      [/Agreement In Review/, "Agreement review", 5], [/Grant Agreement Routing/, "Grant agreement routing", 6], [/MOU Routing|Program Coordinator Signature/, "MOU routing", 6],
+      [/Subrecipient Signature/, "Grantee signature", 7], [/Executive Signature/, "Executive signature", 8], [/Agreement Executed/, "Executed", 9],
+      [/Amendment/, "Amendment", 10], [/Delinquent/, "Delinquent", 10]]}};
+  const d = defs[st.wf], stageOf = s => d.stages.find(([re]) => re.test(s));
+  const links = {}, dwell = {}, nodes = {};
+  d.items.forEach(doc => { const h = (doc.history || []).map(x => ({...x, t: gearsDate(x.at), sg: stageOf(x.status)})).filter(x => x.sg);
+    const path = []; h.forEach(x => { const last = path[path.length - 1]; if (!last || (x.sg[2] > last.sg[2])) path.push(x); });
+    path.forEach(x => nodes[x.sg[1]] = x.sg[2]);
+    for (let k = 0; k + 1 < path.length; k++) { const key = path[k].sg[1] + "→" + path[k + 1].sg[1]; links[key] = (links[k] = 0, (links[key] || 0) + 1); }
+    for (let k = 0; k + 1 < h.length; k++) if (h[k].t && h[k + 1].t) (dwell[h[k].status] ||= []).push(days(h[k].t, h[k + 1].t)); });
+  delete links[0];
+  const N = Object.entries(nodes).map(([label, col]) => ({id: label, label, col,
+    color: /Sent back|Denied|Delinquent/.test(label) ? "var(--serious)" : /Paid|Complete$|Executed/.test(label) ? "var(--good)" : "var(--text-2)"}));
+  const L = Object.entries(links).filter(([k]) => k.includes("→")).map(([k, v]) => { const [s, t] = k.split("→"); return {s, t, v}; });
+  const dw = Object.entries(dwell).map(([s, a]) => ({label: s, v: median(a), n: a.length})).filter(x => x.n >= 3).sort((a, b) => b.v - a.v);
+  return `<h2>Workflows · FY${FY}</h2><p class="sub">How documents move through GEARS, from every document's status history. Bands are documents; a band dropping out of a column is a document still at that step. Forward steps only: a send-back shows as its own branch.</p>
+  <div class="filters">${Object.entries({invoice: "Invoices", qtr: "Progress reports", grant: "Grants"}).map(([k, v]) => `<button class="tg ${st.wf === k ? "on" : ""}" data-wf="${k}">${v}</button>`).join("")}</div>
+  <div class="card"><h3>${d.title}: ${d.items.length} documents</h3>
+    ${sankey(N, L, {h: 430, colorOf: (l, s, t) => /Sent back|Denied|Delinquent/.test(t.label) ? "var(--serious)" : /Paid|Complete$|Executed/.test(t.label) ? "var(--good)" : "var(--p-EDUC)", unit: " documents"})}</div>
+  <div class="card"><h3>Time spent at each step</h3><p class="sub">Median days a ${d.title.toLowerCase().replace(/s$/, "")} sits at a status before it moves on. Hover for how many documents passed through.</p>
+    ${hbars(dw.map(x => ({label: x.label, v: x.v, color: /Modifications|Required/.test(x.label) ? "var(--serious)" : "var(--p-EDUC)", tip: `${x.n} documents`})), {fmt: v => v < 1 ? Math.round(v * 24) + " h" : v.toFixed(1) + " d", w: 1180, labW: 330})}
+    ${tableToggle("t-dw", `<table><thead><tr><th>Status</th><th class="num">Median days</th><th class="num">Documents</th></tr></thead><tbody>${dw.map(x => `<tr><td>${esc(x.label)}</td><td class="num">${x.v.toFixed(1)}</td><td class="num">${x.n}</td></tr>`).join("")}</tbody></table>`)}</div>`;
+}
+
+function orgsView() {
+  const G = fyG(), I = fyI(), Q = fyQ(), ins = {};
+  D.compliance.insurance.forEach(x => { const r = {expired: 0, "7": 1, "15": 2, "30": 3, "45": 4}[x.tier] ?? 5; if (!(x.org in ins) || r < ins[x.org].r) ins[x.org] = {r, tier: x.tier, reason: x.reason}; });
+  const names = [...new Set([...G.map(g => g.organization), ...I.map(i => i.org)])];
+  const orgMeta = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  let rows = names.map(o => { const gs = G.filter(g => g.organization === o), is = I.filter(i => i.org === o), qs = Q.filter(q => q.org === o);
+    const award = gs.reduce((s, g) => s + g.award, 0), sp = gs.filter(g => g.spent != null), spent = sp.reduce((s, g) => s + g.spent, 0);
+    const ws = is.filter(i => i.onTime != null), pd = is.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid));
+    return {o, county: orgMeta[o]?.county || "", grants: gs.length, award, spent: sp.length ? spent : null, used: sp.length && award ? spent / award : null,
+      inv: is.length, blocked: is.filter(i => i.blocked).length, ontime: ws.length ? ws.filter(i => i.onTime).length / ws.length : null,
+      pay: pd.length ? median(pd) : null, back: is.length ? is.filter(i => i.sentBack).length / is.length : null,
+      qtr: qs.length, qOn: qs.filter(q => q.onTime != null).length ? qs.filter(q => q.onTime).length / qs.filter(q => q.onTime != null).length : null, ins: ins[o]}; });
+  const [sk, sd] = st.osort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
+  const th = (k, l, num) => `<th class="s ${num ? "num" : ""}" data-os="${k}">${l}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const rate = (v, good = .9, ok = .7) => v == null ? '<span class="muted">—</span>' : `<span class="pill ${v >= good ? "good" : v >= ok ? "warn" : "bad"}">${v >= good ? "✓" : v >= ok ? "!" : "✕"} ${Math.round(v * 100)}%</span>`;
+  // heat grid: org × month, invoices
+  const hp = st.heatProg, HI = I.filter(i => !hp || i.prog === hp), horgs = [...new Set(HI.map(i => i.org))].sort();
+  const cell = (o, m) => { const xs = HI.filter(i => i.org === o && i.mo === m); if (!xs.length) return `<td class="c c-none"></td>`;
+    const late = xs.filter(i => i.onTime === false).length, on = xs.filter(i => i.onTime === true).length, blk = xs.filter(i => i.blocked).length, open = xs.length - late - on - blk;
+    const cls = late ? "c-late" : blk === xs.length ? "c-blk" : on ? "c-on" : "c-open", sym = late ? "!" : blk === xs.length ? "✕" : on ? "✓" : "◷";
+    return `<td class="c ${cls}" data-tip="${esc(o)} · ${MON3[m - 1]}<br>${xs.map(i => `${esc(i.num)}: ${i.blocked ? "detail blocked" : i.onTime == null ? esc(i.status) : i.onTime ? "on time" : "late, submitted " + i.sub.toLocaleDateString()}`).join("<br>")}">${sym}${xs.length > 1 ? xs.length : ""}</td>`; };
+  return `<h2>Organizations · FY${FY}</h2><p class="sub">${rows.length} organizations. Click a column to sort. On time = submitted in GEARS by the 7th of the month after the period.</p>
+  <div class="card"><div class="scroll"><table><thead><tr>${th("o", "Organization")}${th("county", "County")}${th("grants", "Grants", 1)}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}
+    ${th("inv", "Invoices", 1)}${th("ontime", "Invoices on time")}${th("pay", "Days to pay", 1)}${th("back", "Sent back")}${th("qtr", "QTRs", 1)}${th("qOn", "QTRs on time")}<th>Insurance</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(r.o)}</td><td>${esc(r.county)}</td><td class="num">${r.grants}</td><td class="num">${kmoney(r.award)}</td><td class="num">${r.spent == null ? "—" : kmoney(r.spent)}</td>
+      <td>${r.used == null ? "" : `<div class="bar" data-tip="${Math.round(r.used * 100)}% of award spent"><i style="width:${Math.min(100, r.used * 100)}%"></i></div>`}</td>
+      <td class="num">${r.inv}${r.blocked ? ` <span class="pill none" title="detail blocked by GEARS">✕${r.blocked}</span>` : ""}</td><td>${rate(r.ontime)}</td><td class="num">${r.pay == null ? "—" : Math.round(r.pay)}</td>
+      <td>${r.back == null ? "" : `<span class="mono">${Math.round(r.back * 100)}%</span>`}</td><td class="num">${r.qtr}</td><td>${rate(r.qOn)}</td>
+      <td>${r.ins ? `<span class="pill ${r.ins.tier === "expired" ? "bad" : "warn"}" data-tip="${esc(r.ins.reason)}">${r.ins.tier === "expired" ? "✕ expired" : "! " + r.ins.tier + "d"}</span>` : '<span class="pill good">✓</span>'}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  <div class="card heat"><div class="chead"><h3>Invoice timeliness by month</h3><span class="sp"></span>
+      <div class="filters" style="margin:0"><button class="tg ${!hp ? "on" : ""}" data-hp="">All</button>${PROGS.map(p => `<button class="tg ${hp === p ? "on" : ""}" data-hp="${p}">${p}</button>`).join("")}</div></div>
+    <div class="legend"><span><span class="sw c-on"></span>✓ on time</span><span><span class="sw c-late"></span>! late</span><span><span class="sw c-open"></span>◷ not submitted yet / in progress</span><span><span class="sw c-blk"></span>✕ detail blocked (GEARS error)</span><span>number = invoices that month</span></div>
+    <div class="scroll"><table><thead><tr><th>Organization</th>${FYM.map(m => `<th style="text-align:center">${MON3[m - 1]}</th>`).join("")}</tr></thead><tbody>
+    ${horgs.map(o => `<tr><td class="org" title="${esc(o)}">${esc(o)}</td>${FYM.map(m => cell(o, m)).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+}
+
+function grantsView() {
+  const q = st.gq.toLowerCase(), I = M.invoices, Q = M.qtrs;
+  let rows = fyG().filter(g => (!st.gprog || g.program === st.gprog) && (!st.gstat || g.status === st.gstat) && (!q || (g.num + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
+    .map(g => { const is = I.filter(i => i.grant === g), qs = Q.filter(x => norm2(x.parent_grant) === g.num);
+      return {...g, inv: is.length, paid: is.filter(i => i.status === "Payment Processed").length, late: is.filter(i => i.onTime === false).length,
+        back: is.filter(i => i.sentBack).length, qtr: qs.length, used: g.spent != null && g.award ? g.spent / g.award : null}; });
+  const [sk, sd] = st.gsort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
+  const th = (k, l, num) => `<th class="s ${num ? "num" : ""}" data-gs="${k}">${l}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const stats = [...new Set(fyG().map(g => g.status))].sort();
+  const sp = s => /Executed/.test(s) ? "good" : /Denied|Delinquent/.test(s) ? "bad" : "info";
+  return `<h2>Grants · FY${FY}</h2><p class="sub">${rows.length} grants. Click a column to sort; open any grant in GEARS from its number.</p>
+  <div class="filters"><input type="search" id="gq" placeholder="Search grant, organization, project" value="${esc(st.gq)}">
+    <select id="gprog"><option value="">All programs</option>${PROGS.map(p => `<option ${st.gprog === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+    <select id="gstat"><option value="">All statuses</option>${stats.map(s => `<option ${st.gstat === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
+  <div class="card"><div class="scroll"><table><thead><tr>${th("num", "Grant")}${th("organization", "Organization")}${th("program", "Prog")}${th("status", "Status")}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}
+    ${th("inv", "Invoices", 1)}${th("late", "Late", 1)}${th("back", "Sent back", 1)}${th("qtr", "QTRs", 1)}</tr></thead><tbody>
+    ${rows.map(g => `<tr><td class="mono" style="white-space:nowrap"><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.num)}</a></td><td>${esc(g.organization)}<div class="muted" style="font-size:12px">${esc(g.project_title || "")}</div></td>
+      <td><span class="sw" style="background:${pcol(g.program)}"></span>${g.program}</td><td><span class="pill ${sp(g.status)}">${esc(g.status)}</span></td>
+      <td class="num">${g.award ? money(g.award) : "—"}${g.amended ? `<div class="muted" style="font-size:11.5px;white-space:nowrap" data-tip="Amendment ${g.amendNo}: ${money(g.original)} → ${money(g.award)}">${g.amendNo} · was ${money(g.original)}</div>` : g.amendNo ? `<div class="muted" style="font-size:11.5px">${g.amendNo} · no $ change</div>` : ""}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}</td>
+      <td>${g.used == null ? "" : `<div class="bar" data-tip="${Math.round(g.used * 100)}% of award spent"><i style="width:${Math.min(100, g.used * 100)}%;background:${pcol(g.program)}"></i></div>`}</td>
+      <td class="num">${g.paid}/${g.inv}</td><td class="num">${g.late || ""}</td><td class="num">${g.back || ""}</td><td class="num">${g.qtr}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+const norm2 = s => String(s || "").split("|")[0].replace(/\s+/g, " ").trim();
+
+function enforceView() {
+  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY));
+  const n = (r, k) => parseFloat(r[k]) || 0;
+  const DUI = Object.keys(D.supervisors[0] || {}).filter(k => /^DUI Arrests/.test(k));
+  const ag = {}; rows.forEach(r => { const a = (r["Agency Name"] || "").trim(); const x = ag[a] ||= {hours: 0, stops: 0, dui: 0, speed: 0, warn: 0, belt: 0, ped: 0, cost: 0, inv: 0};
+    x.hours += n(r, "Hours Patrolled"); x.stops += n(r, "Vehicles Stopped"); x.dui += DUI.reduce((s, k) => s + n(r, k), 0); x.speed += n(r, "Speeding Violations");
+    x.warn += n(r, "Warnings"); x.belt += n(r, "Safety Belt Violations"); x.ped += n(r, "Portable Electronic Device Violations"); x.cost += n(r, "Salaries Cost"); x.inv++; });
+  const A = Object.entries(ag).map(([a, x]) => ({a, ...x})).sort((p, q) => q.hours - p.hours);
+  const T = A.reduce((s, x) => { for (const k in x) if (typeof x[k] === "number") s[k] = (s[k] || 0) + x[k]; return s; }, {});
+  const tile = (k, v, nn) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${nn}</div></div>`;
+  const f = v => Math.round(v).toLocaleString();
+  return `<h2>Enforcement activity · FY${FY}</h2><p class="sub">From the Supervisors Report: what EE and DRE grantees reported on their invoices (${rows.length} reports, ${A.length} agencies).</p>
+  <div class="tiles">${tile("Hours patrolled", f(T.hours || 0), "grant-funded")}${tile("Vehicles stopped", f(T.stops || 0), "")}${tile("DUI arrests", f(T.dui || 0), "patrol + checkpoints")}
+    ${tile("Speeding", f(T.speed || 0), "violations")}${tile("Phone / device", f(T.ped || 0), "violations")}${tile("Salaries cost", kmoney(T.cost || 0), "reported")}</div>
+  <div class="row2"><div class="card"><h3>Hours patrolled by agency</h3>${hbars(A.slice(0, 16).map(x => ({label: x.a, v: x.hours, color: "var(--p-EE)", tip: `${f(x.stops)} stops · ${f(x.dui)} DUI arrests`})), {fmt: f})}</div>
+    <div class="card"><h3>DUI arrests by agency</h3>${hbars([...A].sort((p, q) => q.dui - p.dui).slice(0, 16).map(x => ({label: x.a, v: x.dui, color: "var(--p-DRE)", tip: `${f(x.hours)} hours patrolled`})), {fmt: f})}</div></div>
+  <div class="card"><h3>All agencies</h3><div class="scroll"><table><thead><tr><th>Agency</th><th class="num">Reports</th><th class="num">Hours</th><th class="num">Stops</th><th class="num">Stops / hour</th><th class="num">DUI</th><th class="num">Speeding</th><th class="num">Belt</th><th class="num">Device</th><th class="num">Warnings</th><th class="num">Salaries</th></tr></thead><tbody>
+    ${A.map(x => `<tr><td>${esc(x.a)}</td><td class="num">${x.inv}</td><td class="num">${f(x.hours)}</td><td class="num">${f(x.stops)}</td><td class="num">${x.hours ? (x.stops / x.hours).toFixed(2) : "—"}</td><td class="num">${f(x.dui)}</td><td class="num">${f(x.speed)}</td><td class="num">${f(x.belt)}</td><td class="num">${f(x.ped)}</td><td class="num">${f(x.warn)}</td><td class="num">${kmoney(x.cost)}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+
+/* ═══ shell ═════════════════════════════════════════════════════════ */
+function render() {
+  $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === view ? "on" : ""}" data-v="${k}">${v}</button>`).join("");
+  $("#main").innerHTML = {summary, money: moneyView, workflow: workflowView, orgs: orgsView, grants: grantsView, enforce: enforceView}[view]();
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); scrollTo(0, 0); } });
+$("#fy").addEventListener("change", e => { FY = e.target.value; render(); });
+$("#main").addEventListener("click", e => {
+  const t = e.target.closest("[data-wf],[data-hp],[data-os],[data-gs]"); if (!t) return;
+  if (t.dataset.wf) st.wf = t.dataset.wf;
+  if (t.dataset.hp != null) st.heatProg = t.dataset.hp;
+  if (t.dataset.os) st.osort = [t.dataset.os, st.osort[0] === t.dataset.os ? -st.osort[1] : -1];
+  if (t.dataset.gs) st.gsort = [t.dataset.gs, st.gsort[0] === t.dataset.gs ? -st.gsort[1] : -1];
+  render();
+});
+$("#main").addEventListener("input", e => { if (e.target.id === "gq") { st.gq = e.target.value; const p = e.target.selectionStart; render(); const el = $("#gq"); el.focus(); el.setSelectionRange(p, p); } });
+$("#main").addEventListener("change", e => { if (e.target.id === "gprog") { st.gprog = e.target.value; render(); } if (e.target.id === "gstat") { st.gstat = e.target.value; render(); } });
+(async () => {
+  try {
+    const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
+    D = await (await fetch("../api/" + man.current, {cache: "no-store"})).json();
+    build();
+    $("#fy").innerHTML = M.fys.map(f => `<option ${f === FY ? "selected" : ""}>${f}</option>`).join("");
+    render();
+  } catch (err) { $("#main").innerHTML = `<p>Could not load data: ${esc(err.message)}. Open through the local server.</p>`; console.error(err); }
+})();
+window.ggm = {show: v => { view = v; if (D) { render(); scrollTo(0, 0); } }, setFY: f => { FY = String(f); const s = $("#fy"); if (s) s.value = FY; if (D) render(); }, views: VIEWS};
+</script>
+</body>
+</html>

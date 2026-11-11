@@ -70,6 +70,10 @@ def test_awaiting_payment(m):
 @pytest.mark.parametrize("number,expected", [
     ("EE-INV-Jul-2026-Woodstock-00217", date(2026, 7, 31)),
     ("EDUC-INV-Feb-2028-X-00001", date(2028, 2, 29)),
+    # the year in an invoice number is the FISCAL year: Oct-Dec belong to the previous calendar year
+    ("EE-INV-Oct-2025-Chittenden-00003", date(2024, 10, 31)),
+    ("EDUC-INV-Dec-2026-X-00001", date(2025, 12, 31)),
+    ("EDUC-INV-Sep-2026-VTSAS-00319", date(2026, 9, 30)),
     ("EDUC-QTR1-2026-WindhamCSD-00071", date(2025, 12, 31)),
     ("DRE-QTR3-2026-VTDPS-00002", date(2026, 6, 30)),
     ("EE-QTR5-2025-Woodstock-00108", date(2025, 9, 30)),
@@ -103,6 +107,37 @@ def test_compliance_lists(m):
     assert c["delinquent"][0]["contacts"] == {"Project Director": "Pat"}
     assert [(x["reason"], x["days"]) for x in c["insurance"]] == [("Auto expires in 18 days (30-day notice)", 18)]
     assert invoices[2]["due"] == "2026-10-07" and invoices[2]["awaiting_payment"] is False
+
+
+def test_doc_grant_key_uses_fiscal_year(m):
+    # the number's year is the fiscal year for every month, Oct-Dec included
+    assert m._doc_grant_key("EE-INV-Oct-2025-Chittenden-00003") == m._grant_key("EE", "Chittenden", "2025")
+    assert m._doc_grant_key("EE-INV-Jul-2026-Town-00001") == m._grant_key("EE", "Town", "2026")
+
+
+def test_october_invoice_uses_its_own_fiscal_years_grant(m):
+    # FY2025 grant executed 2024-11-15; FY2026 grant executed 2025-12-01. An Oct-2025 invoice
+    # (period Oct 2024) belongs to FY2025: catch-up from 2024-11-15, not from the FY2026 execution.
+    ex = lambda d: [{"status": "Agreement Executed", "at": d}]
+    grants = [{"guid": "a", "number": "EE-2025-Town-00001-GR1", "program": "EE", "status": "Agreement Executed",
+               "history": ex("11/15/2024 9:00:00 AM"), "contacts": {}},
+              {"guid": "b", "number": "EE-2026-Town-00002-GR2", "program": "EE", "status": "Agreement Executed",
+               "history": ex("12/1/2025 9:00:00 AM"), "contacts": {}}]
+    inv = [{"number": "EE-INV-Oct-2025-Town-00003", "guid": "i", "organization": "Town",
+            "status": "Payment Processed", "status_date": "", "history": []}]
+    m.build_compliance(grants, inv, [], [], date(2026, 11, 2))
+    assert inv[0]["due"] == "2024-12-15"
+
+
+def test_parent_grant_from_side_panel_wins(m):
+    ex = [{"status": "Agreement Executed", "at": "1/2/2026 9:00:00 AM"}]
+    grants = [{"guid": "b", "number": "EE-2026-Town-00002-GR2", "program": "EE", "status": "Agreement Executed",
+               "history": ex, "contacts": {}}]
+    # number says FY2025, GEARS' side panel says it belongs to the FY2026 grant
+    inv = [{"number": "EE-INV-Nov-2025-Town-00004", "guid": "i", "organization": "Town", "status": "Payment Processed",
+            "status_date": "", "history": [], "parent_grant": "EE-2026-Town-00002-GR2"}]
+    m.build_compliance(grants, inv, [], [], date(2026, 11, 2))
+    assert inv[0]["due"] is not None
 
 
 def test_freeze_ending_early_in_month_resumes_on_the_7th(m):

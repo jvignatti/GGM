@@ -10,24 +10,10 @@ scraping of the portal's own report grids. This file implements:
   Stage C: offline change detection — diffs a new register against a
            prior one, keyed on Document GUID, into
            v3/data/register_changes.json.
-  Stage C2: offline change-feed detector — full-row diff of the
-           Application Status Report SHSO.csv against a prior snapshot,
-           keyed on Application ID, into v3/data/change_plan.json. This
-           is what lets the pipeline (run 3-4x/day) skip re-scraping all
-           ~1700 documents on a run where nothing changed. See the big
-           block below Stage C for why this MUST be a full-row diff and
-           not a status-only diff.
-  Stage D: budget + indirect cost refresh — live scrape of every grant's
-           own landing page (from v3/data/grant_register.csv), harvesting
-           EVERY data-igx-alias/data-igx-saved pair plus the budget
-           section's own rendered row/column structure, then deriving
-           canonical budget fields (approved federal total, requested
-           federal total, match, program total, per-category
-           approved/requested amounts including indirect costs) through
-           an explicit, fully-commented per-grant-type table — never a
-           blind alias guess. See the big block above run_stage_d for the
-           three verified vendor schemas (EDUC/TRCC, EE, DRE) and the
-           three real incidents this exists to stop from recurring.
+  (Stages C2, the status-report change feed, and D, the landing-page budget
+   refresh, were removed 2026-11-11 on JC's decision: the 30-minute cycle
+   diffs the reports against v3/data/snapshots/, and the Modification
+   Summary carries every budget field. See docs/AUDIT-2026-11-11.md E10.)
   Stage G: offline build -> publish. Builds the dataset (schema 2,
            v3/docs/DATASET-CONTRACT.md) from the document and org
            stores, the cycle reports, the annual reports, the legacy
@@ -97,6 +83,7 @@ from typing import Optional
 
 from bs4 import BeautifulSoup
 from playwright.async_api import Page, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 # ── CONFIG ───────────────────────────────────────────────────────────────
 BASE_URL = "https://grants.vermont.gov"
@@ -936,39 +923,10 @@ def write_register_changes(result: dict) -> Path:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# STAGE C2 — change-feed detector (offline, pure function)
+# DOCUMENT KIND — from the Application ID text (used by the cycle and Stage G)
 # ═══════════════════════════════════════════════════════════════════════════
-# The pipeline runs 3-4x/day on weekdays and must behave like an API.
-# Re-scraping all ~1700 documents' individual forms every run is untenable.
-# The design: run the Application Status Report first (Stage A already
-# does), diff it against the previous run's snapshot, and only scrape what
-# changed. This report is uniquely suited to that because it covers ALL
-# 1703 documents in one fetch -- 177 grants, 1127 invoices, 399 quarterly
-# reports -- each with a Status, plus 9 contact fields on the grant rows.
-#
-# ⚠⚠ THIS MUST BE A FULL-ROW DIFF, NOT A STATUS DIFF. A Project Director
-# change updates this report WITHOUT triggering any Status change.
-# Observed live: between a 09:51 export and a 13:16 scrape,
-# EE-2027-Washington-00007's Authorizing Official changed (Bret Meyer ->
-# Marc Poulin) and EDUC-2027-WindhamCSD-00013's Project Director changed
-# (Christopher Norton -> Kaylie Cadorette), while Status and Status Date
-# stayed byte-identical on both rows. A status-only detector would never
-# see these, and the dashboard would show a stale point of contact
-# indefinitely. So every column is hashed/compared, not just Status.
-
-STATUS_REPORT_CSV = OUTPUT_DIR / "Application Status Report SHSO.csv"
-STATUS_SNAPSHOT_CSV = OUTPUT_DIR / "status_snapshot.csv"
-CHANGE_PLAN_JSON = OUTPUT_DIR / "change_plan.json"
-
-# ⚠ MUST be excluded from the row hash/diff. It increments every single
-# day, so including it would mark all ~1700 documents "changed" on every
-# morning's run -- the optimisation would appear implemented while
-# delivering nothing, because every run would still trigger a full
-# re-scrape of everything. It is also a column the operator has confirmed
-# is broken, and one Stage G's own merge already drops from output.
-DAYS_IN_STATUS_COL = "Days In Current Status"
-APPLICATION_ID_COL = "Application ID"
-
+# Stages C2 (status-report change feed) and D (landing-page budget refresh) lived
+# here until 2026-11-11; removed on JC's decision (docs/AUDIT-2026-11-11.md E10).
 
 def classify_kind(application_id: str) -> str:
     """invoice | qtr | grant, from the Application ID text alone.
@@ -983,672 +941,6 @@ def classify_kind(application_id: str) -> str:
     if "QTR" in upper:
         return "qtr"
     return "grant"
-
-
-def _row_signature(row: dict) -> tuple:
-    """Canonical, hashable signature of `row` over every column EXCEPT
-    Application ID (the join key) and Days In Current Status (excluded --
-    see DAYS_IN_STATUS_COL above). Values are stringified and .strip()ed
-    on both sides so a portal trailing-space quirk (see INV-6 in
-    architecture.md) can't manufacture a phantom change.
-
-    Two rows with this same signature are considered identical for change
-    detection purposes; a difference here is what triggers 'changed'.
-    """
-    return tuple(sorted(
-        (k, str(v).strip())
-        for k, v in row.items()
-        if k not in (None, APPLICATION_ID_COL, DAYS_IN_STATUS_COL)
-    ))
-
-
-def _diff_fields(current_row: dict, prior_row: dict) -> list[str]:
-    """Names of every column (excluding Application ID / Days In Current
-    Status) whose stripped value differs between the two rows. Union of
-    both rows' keys, so a column appearing/disappearing between exports
-    is also caught rather than silently ignored."""
-    keys = (set(current_row.keys()) | set(prior_row.keys())) - {
-        None, APPLICATION_ID_COL, DAYS_IN_STATUS_COL,
-    }
-    changed = [
-        k for k in keys
-        if str(current_row.get(k, "")).strip() != str(prior_row.get(k, "")).strip()
-    ]
-    return sorted(changed)
-
-
-def compute_change_plan(current_rows: list[dict], prior_rows) -> dict:
-    """PURE function -- full-row diff of `current_rows` (this run's
-    Application Status Report) against `prior_rows` (the prior snapshot,
-    or None if no snapshot exists yet).
-
-    Keyed on Application ID (.strip()ed). Every row is hashed over every
-    column EXCEPT Days In Current Status (see the warning above) to
-    decide new/changed/unchanged; changed rows also get a `fields` list
-    naming exactly which columns moved, via _diff_fields().
-
-    `prior_rows=None` means "no prior snapshot found" -- every row in
-    `current_rows` is classified 'new', and `prior_snapshot_found` is
-    False in the output, rather than raising.
-
-    Returns the change_plan.json structure documented in the task brief:
-    {generated, prior_snapshot_found, totals, grants, invoices, qtrs, work}.
-    """
-    generated = datetime.now(timezone.utc).isoformat()
-    prior_snapshot_found = prior_rows is not None
-
-    prior_by_id: dict[str, dict] = {}
-    if prior_snapshot_found:
-        for row in prior_rows:
-            key = str(row.get(APPLICATION_ID_COL, "")).strip()
-            if key:
-                prior_by_id[key] = row
-
-    totals = {"new": 0, "changed": 0, "unchanged": 0}
-    by_kind: dict[str, list[dict]] = {"grant": [], "invoice": [], "qtr": []}
-
-    for row in current_rows:
-        app_id = str(row.get(APPLICATION_ID_COL, "")).strip()
-        if not app_id:
-            continue  # defensive: skip any stray row with no key at all
-
-        prior_row = prior_by_id.get(app_id) if prior_snapshot_found else None
-
-        if prior_row is None:
-            reason = "new"
-            fields: list[str] = []
-        elif _row_signature(row) == _row_signature(prior_row):
-            totals["unchanged"] += 1
-            continue
-        else:
-            reason = "changed"
-            fields = _diff_fields(row, prior_row)
-
-        totals[reason] += 1
-        kind = classify_kind(app_id)
-        by_kind[kind].append({"id": app_id, "reason": reason, "fields": fields})
-
-    work = {
-        "scrape_grants": len(by_kind["grant"]),
-        "scrape_invoices": len(by_kind["invoice"]),
-        "scrape_qtrs": len(by_kind["qtr"]),
-    }
-    work["any"] = bool(by_kind["grant"] or by_kind["invoice"] or by_kind["qtr"])
-
-    return {
-        "generated": generated,
-        "prior_snapshot_found": prior_snapshot_found,
-        "totals": totals,
-        "grants": by_kind["grant"],
-        "invoices": by_kind["invoice"],
-        "qtrs": by_kind["qtr"],
-        "work": work,
-    }
-
-
-def write_change_plan(plan: dict) -> Path:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    tmp_path = OUTPUT_DIR / ".change_plan.json.tmp"
-    with tmp_path.open("w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2)
-    os.replace(tmp_path, CHANGE_PLAN_JSON)
-    return CHANGE_PLAN_JSON
-
-
-def run_stage_c2(commit_snapshot: bool = False) -> dict:
-    """Offline change-feed detector. Reads STATUS_REPORT_CSV (required --
-    this is Stage A's own output, so a missing file is a hard failure, not
-    a silent 'no changes'), diffs it against STATUS_SNAPSHOT_CSV (optional
-    -- first run has none), writes change_plan.json, and returns the plan.
-
-    `commit_snapshot`: only when True does this stage copy the just-read
-    STATUS_REPORT_CSV over STATUS_SNAPSHOT_CSV, advancing the snapshot.
-    Default False -- the snapshot must not advance until the run that
-    consumed this plan has actually succeeded, otherwise a failed run
-    silently swallows the changes it never processed. The caller (the
-    pipeline's --stages wiring) is responsible for passing True only at
-    the end of a successful run.
-    """
-    print("\n" + "=" * 70)
-    print("STAGE C2 -- change-feed detector (offline)")
-    print("=" * 70)
-
-    if not STATUS_REPORT_CSV.exists():
-        raise FileNotFoundError(
-            f"run_stage_c2: required input not found: {STATUS_REPORT_CSV} "
-            f"(this is Stage A's own output -- run Stage A first)"
-        )
-    with STATUS_REPORT_CSV.open("r", newline="", encoding="utf-8-sig") as f:
-        current_rows = list(csv.DictReader(f))
-
-    prior_rows = None
-    if STATUS_SNAPSHOT_CSV.exists():
-        with STATUS_SNAPSHOT_CSV.open("r", newline="", encoding="utf-8-sig") as f:
-            prior_rows = list(csv.DictReader(f))
-    else:
-        print(f"[Change Feed] no prior snapshot found at {STATUS_SNAPSHOT_CSV} -- "
-              f"treating all {len(current_rows)} row(s) as new")
-
-    plan = compute_change_plan(current_rows, prior_rows)
-
-    out_path = write_change_plan(plan)
-    print(f"[Change Feed] prior_snapshot_found={plan['prior_snapshot_found']}  "
-          f"totals={plan['totals']}")
-    print(f"[Change Feed] work -> scrape_grants={plan['work']['scrape_grants']} "
-          f"scrape_invoices={plan['work']['scrape_invoices']} "
-          f"scrape_qtrs={plan['work']['scrape_qtrs']} any={plan['work']['any']}")
-    print(f"[Change Feed] wrote -> {out_path}")
-
-    if commit_snapshot:
-        shutil.copy2(STATUS_REPORT_CSV, STATUS_SNAPSHOT_CSV)
-        print(f"[Change Feed] snapshot committed -> {STATUS_SNAPSHOT_CSV}")
-    else:
-        print("[Change Feed] commit_snapshot=False -- snapshot NOT advanced "
-              "(caller must commit only after a successful downstream run)")
-
-    return plan
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# STAGE D — budget + indirect cost refresh (live scrape of grant landing pages)
-# ═══════════════════════════════════════════════════════════════════════════
-# WHY THIS STAGE EXISTS, IN ONE SENTENCE: reading a vendor alias without
-# type-awareness never errors — it silently returns nothing or the wrong
-# number — and that has produced confidently-wrong financial figures THREE
-# separate times:
-#   1. All 48 EE grants returned an empty approved-federal-total because the
-#      budget block was hard-coded to EDUC/TRCC alias names (EE has no
-#      lblApvTotal at all).
-#   2. Reading lblFedTotal on a DRE grant gives the REQUESTED figure, not the
-#      approved one (lblFedTotalApr) -- "Apr" means Approved, NOT April.
-#   3. Reading GrantPayment on a DRE grant invented discrepancies where the
-#      vendor actually renders lblGrantPayment.
-# The fix is: never hardcode a single alias table across grant types, always
-# resolve through an explicit PER-TYPE table (built from real, live-verified
-# pages, see below), cross-check the value's own row label from the page's
-# rendered text wherever possible, and RAISE rather than substitute a
-# different figure when something expected is missing.
-#
-# VERIFIED FACTS (checked live over CDP, 2026-08-25, against these real
-# grants -- do NOT re-derive by re-scraping and diffing):
-#   - EDUC-2025-Milton-00001-GR1924 (EDUC) and TRCC-2025-VTRANS-00021-LU0239
-#     (TRCC) share one schema: a single budget section with column headers
-#     "Budget Category | Federal Requested Amount | Estimated Approved
-#     Amount". Approved federal total = lblApvTotal (row label "Total").
-#     Match-inclusive approved total = lblApvProgramTotal (row label
-#     "Total Program") -- note this is a DIFFERENT row from EE's
-#     same-named alias below; see the EE note.
-#   - EE-2025-Winhall-00002-GR1931 (EE): budgets are split into three
-#     program-area sections (OP/DUI/DD) plus Equipment, each rendered as
-#     its OWN <section> with NO repeated column header -- only one header
-#     row exists on the whole page ("Budget Category | Requested Amount |
-#     Estimated Approval Amount*") and it applies to every section that
-#     follows it in document order. EE has NO lblApvTotal alias at all.
-#     The federal-only approved total is lblApvProgramTotal (row label
-#     "Total (OP, DUI, DD & Equipment)"); the match-INCLUSIVE approved
-#     total is the differently-named lblApvProgramTotalMatch (row label
-#     "Total (OP, DUI, DD, Equipment & Match)"). Reading the wrong one of
-#     this pair is exactly incident #1 above.
-#   - DRE-2025-Chittenden-00002-GR1907 (DRE): only ~18 aliases, completely
-#     different names (lblFedSalaries/lblFedSalariesApr,
-#     lblFedSupplies/lblFedSuppliesApr, lblFedTravel_Training/
-#     lblFedTravelTicketing [sic, no relation to "ticketing" -- vendor
-#     name], lblFedEquipment/lblFedEquipmentApr,
-#     lblFedIndirectCosts/lblFedIndirectCostsApr, lblFedTotal/
-#     lblFedTotalApr). DRE DOES have a labelled budget section rendered
-#     with the exact same div-based row/column structure as EDUC/TRCC/EE
-#     (row label "Total" for lblFedTotal/lblFedTotalApr) -- an earlier
-#     "crude DOM walk" reportedly found no labelled section on this page,
-#     which is almost certainly because it searched for an HTML <table>
-#     element; NONE of the three grant types render their budget block as
-#     an actual <table> -- all three use Infragistics'
-#     div.repeatableBoxSeparator > div.form-element row/column layout
-#     (verified structurally identical across all three types today).
-#   - Only four grant-number prefixes exist in v3/data/grant_register.csv
-#     (177 rows, checked 2026-08-25): EDUC (80), EE (70), DRE (16), TRCC
-#     (11). Zero of any other prefix.
-#   - New tabs opened via `context.new_page()` on this portal's CDP session
-#     were observed to hang indefinitely on navigation (root-caused during
-#     this stage's development to a stuck prior tab poisoning Playwright's
-#     own connect_over_cdp() target auto-attach, not a portal issue per
-#     se) -- Stage D therefore reuses the SAME existing page Stage A/B
-#     already navigate in place, exactly like those stages already do,
-#     rather than opening a new tab per grant.
-#
-# THE VENDOR'S OWN RENDERED STRUCTURE (verified live, all three types):
-#   Each budget "row" is a <div class="col-sm-12 no-pad text-left"> whose
-#   child <div class="repeatableBoxSeparator"> contains one
-#   <div class="form-element"> per column, in document order:
-#     - a HEADER row: 2+ cells, all plain text (no data-igx-alias inside
-#       any cell) -- these are the column header strings.
-#     - a CATEGORY-LABEL row: exactly 1 non-empty cell, no aliases (e.g.
-#       "Personal Services" / "OP") -- pure visual grouping, carries no
-#       value.
-#     - a DATA row: cell[0] is the row's plain-text label (e.g. "Total",
-#       "Salaries and Benefits"); cells[1:] each wrap one aliased
-#       <input data-igx-alias=... data-igx-saved=...>, positionally
-#       aligned to the same-index column header.
-#   harvest_landing() walks every such row in document order, keeping a
-#   running "current column headers" state that updates on every header
-#   row and is applied to every data row until the next header row is
-#   seen -- this is what correctly threads EE's single header across its
-#   five following sections (OP/DUI/DD/Equipment/Totals) without needing
-#   per-<section> scoping.
-
-
-class BudgetFieldMissing(ValueError):
-    """Raised by derive_budget() when a required alias or label-matrix
-    entry is absent, blank, or under an unexpected row label. This is a
-    HARD, INTENTIONAL failure -- see the module-level incident list above.
-    Nothing in this file ever catches this to substitute a different
-    figure; callers (run_stage_d) catch it only to record a per-grant
-    failure and move on to the next grant."""
-
-
-def harvest_landing(html: str) -> dict:
-    """PURE function (no I/O) -- testable offline against a saved landing-
-    page HTML dump. Captures, for one grant landing page:
-
-      aliases: EVERY data-igx-alias -> data-igx-saved pair on the whole
-          page, raw and complete. Discard nothing -- this is the audit
-          trail that makes a vendor change visible rather than silent.
-          (A handful of aliases, e.g. checkbox controls like "chkMatch",
-          have data-igx-saved=None; that is preserved as-is.)
-
-      label_matrix: a list of {row_label, column_header, alias, value}
-          dicts, one per aliased cell found inside a budget-style row (see
-          the module docstring for the row/column structure). Built by
-          walking every div.repeatableBoxSeparator on the page in document
-          order and threading a running "current column headers" state
-          across header/category/data rows exactly as the vendor renders
-          them (see above) -- i.e. "walk up from an aliased element to the
-          enclosing row, read its column header and row label" from the
-          vendor's own text, not from alias names.
-
-      columns: the raw column header strings of the FIRST header row found
-          on the page (e.g. ["Budget Category", "Federal Requested
-          Amount", "Estimated Approved Amount"]). All three verified grant
-          types render exactly one header row per landing page (EE's
-          single header applies to five sections that follow it), so this
-          flat list is the representative header set for the whole page;
-          label_matrix entries reflect the *actual* running header at each
-          row regardless, so a page with more than one header row (should
-          one ever appear) is still handled correctly there even though
-          `columns` only surfaces the first.
-
-    Never raises on a page with no budget section at all (label_matrix and
-    columns then come back empty) -- derive_budget() is what turns a
-    missing/blank required field into a loud failure, so this parsing step
-    stays a pure, always-succeeding capture of whatever is actually there.
-    """
-    soup = BeautifulSoup(html, "html.parser")
-
-    aliases: dict[str, Optional[str]] = {}
-    for el in soup.select("[data-igx-alias]"):
-        alias = el.get("data-igx-alias")
-        if alias:
-            aliases[alias] = el.get("data-igx-saved")
-
-    label_matrix: list[dict] = []
-    columns: list[str] = []
-    current_columns: list[str] = []
-
-    for row in soup.select("div.repeatableBoxSeparator"):
-        cells = row.find_all("div", class_="form-element", recursive=False)
-        if len(cells) < 2:
-            continue  # not a multi-column row -- nothing to align (e.g. a footnote)
-
-        cell_aliases: list[Optional[str]] = []
-        cell_alias_elems = []
-        cell_texts: list[str] = []
-        for c in cells:
-            alias_el = c.select_one("[data-igx-alias]")
-            cell_aliases.append(alias_el.get("data-igx-alias") if alias_el is not None else None)
-            cell_alias_elems.append(alias_el)
-            cell_texts.append(c.get_text(" ", strip=True))
-
-        has_alias = any(cell_aliases)
-        non_empty_texts = sum(1 for t in cell_texts if t)
-
-        if not has_alias and non_empty_texts >= 2:
-            # HEADER row: every cell is plain text, more than one populated.
-            current_columns = cell_texts
-            if not columns:
-                columns = cell_texts
-            continue
-
-        if not has_alias:
-            continue  # CATEGORY-LABEL row (e.g. "Personal Services") -- no value to record
-
-        row_label = cell_texts[0]
-        for i in range(1, len(cells)):
-            alias = cell_aliases[i]
-            if not alias:
-                continue
-            column_header = current_columns[i] if i < len(current_columns) else f"column_{i}"
-            label_matrix.append({
-                "row_label": row_label,
-                "column_header": column_header,
-                "alias": alias,
-                "value": cell_alias_elems[i].get("data-igx-saved"),
-            })
-
-    return {"aliases": aliases, "label_matrix": label_matrix, "columns": columns}
-
-
-def _resolve_total_field(harvest: dict, alias: str, expected_row_label: str,
-                          canonical_field: str, grant_type: str) -> tuple[float, str]:
-    """Resolve one canonical TOTAL field, preferring the label matrix (the
-    vendor's own rendered text) over the alias name alone.
-
-    Raises BudgetFieldMissing (never falls back to a different figure) if:
-      - the alias is entirely absent, or its saved value is blank, or
-      - the alias has no label_matrix entry at all (the page's row/column
-        structure didn't produce one -- the layout may have changed), or
-      - the label_matrix entry's row_label doesn't match `expected_row_label`
-        exactly (this is the direct fix for incident #1/#2 above: EE's
-        lblApvProgramTotal and lblApvProgramTotalMatch are easy to confuse,
-        and this check catches exactly that kind of drift).
-
-    Returns (numeric_value, provenance_string) where provenance is
-    "label:<column header text>" when the label-matrix cross-check passed.
-    """
-    aliases = harvest["aliases"]
-    if alias not in aliases or aliases[alias] in (None, ""):
-        raise BudgetFieldMissing(
-            f"[{grant_type}] {canonical_field}: alias {alias!r} is absent or blank on this "
-            f"landing page -- refusing to substitute a different figure (see the Stage D "
-            f"module docstring's incident list)."
-        )
-    raw_value = aliases[alias]
-
-    matches = [e for e in harvest["label_matrix"] if e["alias"] == alias]
-    if not matches:
-        raise BudgetFieldMissing(
-            f"[{grant_type}] {canonical_field}: alias {alias!r} has a value ({raw_value!r}) but "
-            f"no label-matrix entry was found for it -- the vendor's row/column layout for this "
-            f"grant type may have changed; refusing to trust the alias alone."
-        )
-    actual_label = matches[0]["row_label"].strip()
-    if actual_label != expected_row_label:
-        raise BudgetFieldMissing(
-            f"[{grant_type}] {canonical_field}: alias {alias!r} sits under row label "
-            f"{actual_label!r}, expected {expected_row_label!r} -- refusing to trust this figure. "
-            f"(Reading the right alias under the wrong row is exactly how a prior reconciliation "
-            f"check invented false discrepancies.)"
-        )
-    return normalise_number(raw_value), f"label:{matches[0]['column_header'].strip()}"
-
-
-# ── PER-GRANT-TYPE FIELD TABLES ────────────────────────────────────────────
-# One place, fully commented, each entry traceable to a real verified page
-# (see the module docstring above). canonical_field -> (alias, expected row
-# label) for totals; category_name -> (requested_alias, approved_alias) for
-# budget-line breakdowns (including indirect costs).
-
-EDUC_TRCC_TOTALS = {
-    "requested_federal_total": ("lblFedTotal", "Total"),
-    "approved_federal_total":  ("lblApvTotal", "Total"),
-    "requested_match_total":   ("lblMatchTotal", "Match"),
-    "match_total":             ("lblApvMatchTotal", "Match"),
-    "requested_program_total": ("lblProgramTotal", "Total Program"),
-    "approved_program_total":  ("lblApvProgramTotal", "Total Program"),
-}
-EDUC_TRCC_CATEGORIES = {
-    "salaries_and_benefits": ("lblFedSalaries", "monApvSalaries"),
-    "contract_services":     ("lblFedContract", "monApvContract"),
-    "supplies":              ("lblFedSupplies", "monApvFedSupplies1"),
-    "mileage_travel":        ("lblFedMileageTravel", "monApvFedMileageTravel"),
-    "equipment":             ("lblFedEquipment", "monApvEquipment"),
-    "other_operating":       ("lblFedOperatingExpense", "monApvOperatingExpense"),
-    "indirect_costs":        ("lblIndirectCostsTotal", "monApvIndirectCostsTotal"),
-}
-
-EE_AREAS = ["OP", "DUI", "DD"]
-
-
-def _build_ee_categories() -> dict:
-    fields = {}
-    for area in EE_AREAS:
-        low = area.lower()
-        fields[f"{low}_salaries_and_benefits"] = (f"lbl{area}Salaries", f"monApv{area}Salaries")
-        fields[f"{low}_mileage"] = (f"lbl{area}Mileage", f"monApv{area}Mileage")
-        fields[f"{low}_travel"] = (f"lbl{area}Travel", f"monApv{area}Travel")
-        fields[f"{low}_indirect_costs"] = (f"lblIndirectCostsTotal{area}", f"monApv{area}Indirect")
-    fields["equipment"] = ("lblEquipmentFinalTotal", "monApvEquipmentFinal")
-    return fields
-
-
-EE_CATEGORIES = _build_ee_categories()
-# ⚠ EE has NO lblApvTotal alias (incident #1). approved_federal_total MUST
-# come from lblApvProgramTotal, cross-checked against row label "Total (OP,
-# DUI, DD & Equipment)" -- NOT lblApvProgramTotalMatch (row label "Total
-# (OP, DUI, DD, Equipment & Match)"), which is match-inclusive.
-EE_TOTALS = {
-    "requested_federal_total": ("lblProgramTotal", "Total (OP, DUI, DD & Equipment)"),
-    "approved_federal_total":  ("lblApvProgramTotal", "Total (OP, DUI, DD & Equipment)"),
-    "match_total":             ("lblOPDUIMatch", "Match"),
-    "approved_program_total":  ("lblApvProgramTotalMatch", "Total (OP, DUI, DD, Equipment & Match)"),
-}
-
-# ⚠ "Apr" suffix = Approved, NOT April (incident #2). lblFedTotal is
-# REQUESTED; lblFedTotalApr is APPROVED.
-DRE_TOTALS = {
-    "requested_federal_total": ("lblFedTotal", "Total"),
-    "approved_federal_total":  ("lblFedTotalApr", "Total"),
-}
-DRE_CATEGORIES = {
-    "salaries_benefits_mileage": ("lblFedSalaries", "lblFedSalariesApr"),
-    "supplies":                  ("lblFedSupplies", "lblFedSuppliesApr"),
-    "travel_training":           ("lblFedTravel_Training", "lblFedTravelTraining"),
-    "equipment":                 ("lblFedEquipment", "lblFedEquipmentApr"),
-    "indirect_costs":            ("lblFedIndirectCosts", "lblFedIndirectCostsApr"),
-}
-# DRE has no match/program-total concept in its ~18 aliases (verified live)
-# -- DRE_TOTALS intentionally has no match_total/approved_program_total key;
-# derive_budget() simply never populates those fields for a DRE grant,
-# rather than fabricating a zero.
-
-GRANT_TYPE_TABLES = {
-    "EDUC": (EDUC_TRCC_TOTALS, EDUC_TRCC_CATEGORIES),
-    "TRCC": (EDUC_TRCC_TOTALS, EDUC_TRCC_CATEGORIES),
-    "EE":   (EE_TOTALS, EE_CATEGORIES),
-    "DRE":  (DRE_TOTALS, DRE_CATEGORIES),
-}
-
-GRANT_TYPE_RE = re.compile(r"^([A-Za-z]+)-")
-
-
-def classify_grant_type(grant_number: str) -> str:
-    """EDUC | TRCC | EE | DRE | UNKNOWN, from the Grant Number's prefix
-    alone (text before the first '-'). These are the only four prefixes
-    ever seen in v3/data/grant_register.csv (verified 2026-08-25: EDUC 80,
-    EE 70, DRE 16, TRCC 11, 177 total -- zero of any other prefix). A new,
-    unrecognized prefix returns "UNKNOWN" rather than guessing a table --
-    callers must treat that as a per-grant failure, not a silent skip."""
-    m = GRANT_TYPE_RE.match((grant_number or "").strip())
-    prefix = m.group(1).upper() if m else ""
-    return prefix if prefix in GRANT_TYPE_TABLES else "UNKNOWN"
-
-
-def derive_budget(harvest: dict, grant_type: str) -> dict:
-    """Produce canonical budget fields from one harvest_landing() result.
-
-    Returns a dict with whichever of requested_federal_total,
-    approved_federal_total, requested_match_total, match_total,
-    requested_program_total, approved_program_total this grant TYPE
-    actually exposes (see the per-type tables above -- DRE has neither
-    match field), a `categories` dict of {requested, approved} per budget
-    line (including indirect_costs), and a `source` dict recording exactly
-    where every field came from ("label:<column header>" for label-matrix-
-    verified totals, "alias:<name>" for category lines), so provenance is
-    inspectable rather than assumed.
-
-    Raises BudgetFieldMissing (never substitutes a different figure) if:
-      - `grant_type` isn't one of EDUC/TRCC/EE/DRE,
-      - any of this type's TOTAL fields fails _resolve_total_field's
-        alias/label/row-label checks, or
-      - a category alias is entirely ABSENT from `harvest["aliases"]`
-        (a genuine schema change). A category alias that IS present but
-        blank (DRE's Equipment/Travel & Training lines are legitimately
-        blank on grants with $0 in that category, verified live) is
-        treated as 0.0 via normalise_number, same as Stage G's financial
-        normalisation -- that is a real zero, not a missing field.
-    """
-    if grant_type not in GRANT_TYPE_TABLES:
-        raise BudgetFieldMissing(f"derive_budget: unrecognized grant_type {grant_type!r}")
-    totals_map, categories_map = GRANT_TYPE_TABLES[grant_type]
-
-    result: dict = {}
-    source: dict = {}
-
-    for field, (alias, expected_label) in totals_map.items():
-        value, prov = _resolve_total_field(harvest, alias, expected_label, field, grant_type)
-        result[field] = value
-        source[field] = prov
-
-    aliases = harvest["aliases"]
-    categories: dict = {}
-    cat_source: dict = {}
-    for cat_name, (req_alias, apv_alias) in categories_map.items():
-        entry = {}
-        entry_source = {}
-        for kind, alias in (("requested", req_alias), ("approved", apv_alias)):
-            if alias not in aliases:
-                raise BudgetFieldMissing(
-                    f"[{grant_type}] category {cat_name!r} ({kind}): alias {alias!r} is not "
-                    f"present at all on this landing page -- this grant type's schema may have "
-                    f"changed; refusing to silently omit it."
-                )
-            entry[kind] = normalise_number(aliases[alias])
-            entry_source[kind] = f"alias:{alias}"
-        categories[cat_name] = entry
-        cat_source[cat_name] = entry_source
-
-    result["categories"] = categories
-    source["categories"] = cat_source
-    result["source"] = source
-    return result
-
-
-async def run_stage_d(page: Page, grant_rows: list[dict]) -> list[dict]:
-    """For each grant in `grant_rows` (v3/data/grant_register.csv rows),
-    navigate its Landing Page, harvest, derive canonical budget fields, and
-    collect one record per grant. Writes v3/data/grant_budgets.csv (flat)
-    and v3/data/grant_budgets_raw.json (full harvest incl. all aliases).
-
-    Uses page.goto(...) + a short settle (NAV_PAUSE) -- explicitly NOT
-    page.wait_for_load_state("networkidle"): DocumentForm-family pages
-    (which landing pages are part of) hold background connections open and
-    never reach networkidle (a 30s timeout was hit doing exactly this
-    during development). The default goto() wait_until="load" plus a
-    settle sleep is what Stage A/B already rely on and is what this stage
-    uses too.
-
-    Reuses the SAME existing page Stage A/B already navigate in place
-    (passed in as `page`) rather than opening a new tab -- see the module
-    docstring's note on new tabs hanging on this portal's CDP session.
-
-    One grant's failure (BudgetFieldMissing, an unrecognized grant-number
-    prefix, a missing Landing Page, or a navigation error) is recorded and
-    the run continues with the next grant -- a single vendor-layout
-    surprise on one grant must not block refreshing the other ~176.
-    """
-    results: list[dict] = []
-    failures: list[dict] = []
-
-    for row in grant_rows:
-        grant_number = row.get("Grant Number", "").strip()
-        landing_page = row.get("Landing Page", "").strip()
-        doc_guid = row.get("Document GUID", "").strip()
-
-        if not landing_page:
-            print(f"[Stage D] {grant_number}: SKIPPED -- no Landing Page in grant_register.csv")
-            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid,
-                              "error": "no Landing Page in grant_register.csv"})
-            continue
-
-        grant_type = classify_grant_type(grant_number)
-        if grant_type == "UNKNOWN":
-            print(f"[Stage D] {grant_number}: SKIPPED -- unrecognized grant-number prefix")
-            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid,
-                              "error": "unrecognized grant-number prefix (not EDUC/TRCC/EE/DRE)"})
-            continue
-
-        try:
-            print(f"[Stage D] {grant_number} ({grant_type}) -> {landing_page}")
-            await page.goto(landing_page, timeout=PAGE_TIMEOUT)
-            await asyncio.sleep(NAV_PAUSE)
-            html = await page.content()
-            harvest = harvest_landing(html)
-            derived = derive_budget(harvest, grant_type)
-        except Exception as exc:
-            print(f"[Stage D] {grant_number} FAILED: {exc}")
-            failures.append({"Grant Number": grant_number, "Document GUID": doc_guid, "error": str(exc)})
-            continue
-
-        results.append({
-            "Grant Number": grant_number,
-            "Document GUID": doc_guid,
-            "grant_type": grant_type,
-            "derived": derived,
-            "harvest": harvest,
-        })
-
-    print(f"[Stage D] {len(results)}/{len(grant_rows)} grant(s) refreshed, {len(failures)} failure(s)")
-    if failures:
-        print(f"[Stage D] failures: {failures}")
-
-    write_stage_d_outputs(results, failures)
-    return results
-
-
-def write_stage_d_outputs(results: list[dict], failures: list[dict]) -> tuple[Path, Path]:
-    """Write v3/data/grant_budgets.csv (flat, one row per grant: canonical
-    total fields as columns, `categories` and `source` JSON-encoded since
-    the per-category breakdown's shape varies by grant type and can't be
-    flattened into fixed CSV columns without inventing a mostly-blank
-    superset schema) and v3/data/grant_budgets_raw.json (full harvest,
-    including every raw alias, plus the failures list, for audit)."""
-    flat_rows: list[dict] = []
-    for r in results:
-        flat = {
-            "Grant Number": r["Grant Number"],
-            "Document GUID": r["Document GUID"],
-            "grant_type": r["grant_type"],
-        }
-        for k, v in r["derived"].items():
-            if k in ("categories", "source"):
-                continue
-            flat[k] = v
-        flat["categories"] = json.dumps(r["derived"].get("categories", {}))
-        flat["source"] = json.dumps(r["derived"].get("source", {}))
-        flat_rows.append(flat)
-
-    csv_path = write_csv("grant_budgets", flat_rows)
-    print(f"[Stage D] wrote {len(flat_rows)} row(s) -> {csv_path}")
-
-    raw_path = OUTPUT_DIR / "grant_budgets_raw.json"
-    raw_payload = {
-        "generated": datetime.now(timezone.utc).isoformat(),
-        "grants": [
-            {
-                "Grant Number": r["Grant Number"],
-                "Document GUID": r["Document GUID"],
-                "grant_type": r["grant_type"],
-                "derived": r["derived"],
-                "harvest": r["harvest"],
-            }
-            for r in results
-        ],
-        "failures": failures,
-    }
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    with raw_path.open("w", encoding="utf-8") as f:
-        json.dump(raw_payload, f, indent=2, default=str)
-    print(f"[Stage D] wrote raw harvest -> {raw_path}")
-
-    return csv_path, raw_path
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1786,17 +1078,28 @@ SENSITIVE_NAME_RE = re.compile(r"UEI|EUI|FEIN|EIN(?![a-z])|DUNS|Duns|[Vv]endor")
 # A salary form is recognised by its per-person rate field; in that block only
 # totals survive (e.g. FICATotal, Grand Total, lblFedSalaries).
 SALARY_BLOCK_MARKER = "HourlyRate"
+# 2026-11-11: the EDUC application's personnel table (PersonName / PersonTitle, and
+# the EE/DRE variants PersonNameOP, PersonTitleDUI, HourlyRateDRE) sits in a block
+# with no bare HourlyRate field, so the marker rule alone let 89 grants publish
+# staff names. These names go in every block, at read time and again at publish.
+# Aggregates (HourlyRateTotal, PersonnelTotalOP) stay.
+SALARY_PERSON_RE = re.compile(r"^Person(Name|Title)|^HourlyRate(?!Total)")
 
 
 def _keep_salary_field(name: str) -> bool:
     return "Total" in name or name.startswith("lbl")
 
 
+def _is_sensitive_name(name: str) -> bool:
+    return bool(SENSITIVE_NAME_RE.search(name) or SALARY_PERSON_RE.search(name))
+
+
 def drop_sensitive(blocks: list[dict]) -> list[dict]:
     out = []
     for block in blocks:
-        fields = [f for f in block["fields"] if not SENSITIVE_NAME_RE.search(f["name"])]
-        if any(f["name"] == SALARY_BLOCK_MARKER for f in fields):
+        salary_block = any(f["name"] == SALARY_BLOCK_MARKER for f in block["fields"])
+        fields = [f for f in block["fields"] if not _is_sensitive_name(f["name"])]
+        if salary_block:
             fields = [f for f in fields if _keep_salary_field(f["name"])]
         out.append({**block, "fields": fields})
     return out
@@ -1826,6 +1129,13 @@ INSURANCE_URL = (BASE_URL + "/DocumentFramework/OrganizationDetails?omnGUID=d5ce
                  "&pgeGUID=154011be-4e7b-44cf-935c-dcbb6cdfb168&sym=a0da938a-3ab2-40a8-93a2-bafc33fd51f3&keyID={guid}")
 
 
+GEARS_ERROR_PATH = "/ErrorHandler"
+# live markup: <strong>Error ID: </strong><span id="errID">d1d88a96-…</span>
+ERROR_ID_RE = re.compile(r"Error ID:(?:\s|<[^>]*>)*([0-9a-fA-F-]{36})")
+BLOCKED_RETRY_DAYS = 7      # retry detail-blocked documents weekly, not every cycle
+BLOCKED_RETRY_PER_CYCLE = 5
+
+
 async def _open(page: Page, url: str) -> str:
     await page.goto(url, timeout=PAGE_TIMEOUT)
     await asyncio.sleep(DOC_SETTLE)
@@ -1833,18 +1143,71 @@ async def _open(page: Page, url: str) -> str:
     return await page.content()
 
 
+SIDE_PANELS = {"invoices": "5000008", "qtrs": "5000009"}   # SHSO Invoice / SHSO Progress Report
+
+
+def parse_side_panel(html: str) -> dict:
+    """The grant landing page's side panel: every invoice and QTR filed under the
+    grant (the v2 'middle table'). The authoritative child -> grant link; it does
+    not depend on the child's own Modification Summary.
+    {"invoices"|"qtrs": [{"number","status","period","url"}]}"""
+    soup = BeautifulSoup(html, "html.parser")
+    out = {}
+    for key, parent_id in SIDE_PANELS.items():
+        rows, period = [], ""
+        box = soup.find("div", {"class": "auxNavSubWindow", "data-aux-nav-parent-id": parent_id})
+        scroll = box.find("div", class_="auxNavScrollable") if box else None
+        for child in (scroll.children if scroll else []):
+            if not hasattr(child, "get") or "auxNavSubRow" not in " ".join(child.get("class", [])):
+                continue
+            link = child.find("a")
+            if link is None:
+                period = child.get_text(strip=True)
+                continue
+            aria = link.get("aria-label", "")
+            num, status = aria.split(": ", 1) if ": " in aria else (aria, "")
+            rows.append({"number": document_key(num), "status": status.strip(), "period": period,
+                         "url": _absolute_url(link.get("href", ""))})
+        out[key] = rows
+    return out
+
+
+async def _landing(page: Page, number: str, url: str) -> str:
+    html = await _open(page, url)
+    if classify_kind(number) == "grant" and hasattr(page, "wait_for_selector"):
+        try:   # the side panel can render after load (v2 waited for it too)
+            await page.wait_for_selector("#auxNavContainer", state="attached", timeout=8_000)
+            html = await page.content()
+        except PlaywrightTimeout:
+            pass
+    return html
+
+
 async def _fetch_once(page: Page, number: str, url: str, parts: set[str]) -> Optional[dict]:
     want = document_key(number)
-    await _open(page, url)   # sets the session's current document
+    landing = await _landing(page, number, url)   # sets the session's current document
     doc: dict = {"number": number, "url": url,
                  "pulled_at": datetime.now(timezone.utc).isoformat()}
+    if classify_kind(number) == "grant":
+        doc["children"] = parse_side_panel(landing)
     reads = []
     if "full" in parts:
         reads += [("modsum", parse_mod_summary), ("attachments", count_attachments)]
     if "history" in parts:
         reads.append(("history", parse_status_history))
     for key, parser in reads:
-        parsed = parser(await _open(page, BASE_URL + SESSION_PAGES[key]))
+        html = await _open(page, BASE_URL + SESSION_PAGES[key])
+        if key == "modsum" and GEARS_ERROR_PATH in (getattr(page, "url", "") or ""):
+            # GEARS' own server error for this document (vendor issue, see
+            # docs/GEARS-MODSUM-ERROR-2026-11-02.md). Keep what IS readable;
+            # reopen the landing page so the next pages have the document context.
+            m = ERROR_ID_RE.search(html)
+            doc["detail_blocked"] = {"reason": "gears_modsum_error", "error_id": m.group(1).lower() if m else "",
+                                     "at": datetime.now(timezone.utc).isoformat()}
+            print(f"[Fetch] {number}: GEARS Modification Summary error {doc['detail_blocked']['error_id']} -- detail blocked")
+            await _open(page, url)
+            continue
+        parsed = parser(html)
         if document_key(parsed["doc"]) != want:
             print(f"[Fetch] {number}: {key} page shows {parsed['doc']!r} -- context mismatch, discarded")
             return None
@@ -1862,9 +1225,14 @@ async def _fetch_once(page: Page, number: str, url: str, parts: set[str]) -> Opt
 async def fetch_document(page: Page, number: str, url: str, parts: set[str]) -> Optional[dict]:
     """Read the requested parts of one document ("full" = Modification Summary +
     attachment count; "history" = Status History). Returns None when the
-    session context could not be confirmed after one retry."""
+    session context could not be confirmed after one retry, or a page timed
+    out both times (one hung document must not end a ~7 h deep pass)."""
     for _ in range(2):
-        doc = await _fetch_once(page, number, url, parts)
+        try:
+            doc = await _fetch_once(page, number, url, parts)
+        except PlaywrightTimeout:
+            print(f"[Fetch] {number}: page timed out")
+            continue
         if doc is not None:
             return doc
     return None
@@ -1894,7 +1262,7 @@ DONE_STATES = {
     "invoice": {"Payment Processed"},
     "qtr": {"Progress Report Complete"},
 }
-FETCHED_PARTS = ("fields", "blocks", "attachments", "history")
+FETCHED_PARTS = ("fields", "blocks", "attachments", "history", "children")
 
 
 def guid_from_url(url: str) -> str:
@@ -1947,10 +1315,16 @@ def upsert_doc(store: dict, guid: str, kind: str, number: str, status: str,
             rec["history_pulled_at"] = fetched.get("pulled_at")
         if fetched.get("url"):
             rec["url"] = fetched["url"]
+        if "fields" in fetched:
+            rec.pop("detail_blocked", None)
+        elif fetched.get("detail_blocked"):
+            rec["detail_blocked"] = fetched["detail_blocked"]
     rec.setdefault("has_full", False)
     rec.setdefault("has_history", False)
     # Grants never freeze: an executed grant can still be amended.
-    rec["frozen"] = (kind != "grant" and status in DONE_STATES[kind] and rec["has_history"])
+    # A detail-blocked document is never frozen: it must be read again once GEARS is fixed.
+    rec["frozen"] = (kind != "grant" and status in DONE_STATES[kind] and rec["has_history"]
+                     and not rec.get("detail_blocked"))
     return rec
 
 
@@ -2316,6 +1690,8 @@ async def run_cycle(page: Page, now: datetime) -> dict:
         store, orgs = load_store(DOC_STORE), load_store(ORG_STORE)
         work = plan_pulls(reports["Application Status Report SHSO"], changed, renamed, store,
                           reports["grant_register"], prior_status.get("pending", []))
+        queued = {w["id"] for w in work}
+        work += [b for b in blocked_due(store, now.astimezone(timezone.utc)) if b["id"] not in queued and b["url"]]
         if work:
             await _resolve_urls(page, work)
         pending, pulled = [], 0
@@ -2385,14 +1761,39 @@ def deep_documents(register: list[dict], aot: dict[str, list[dict]]) -> list[dic
     return [d for d in docs if d["id"] and d["url"]]
 
 
-def deep_todo(docs: list[dict], store: dict) -> list[dict]:
+def _blocked_retry_due(rec: dict, now: datetime) -> bool:
+    try:
+        at = datetime.fromisoformat(rec["detail_blocked"].get("at", ""))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return True
+    return (now - at).days >= BLOCKED_RETRY_DAYS
+
+
+def deep_todo(docs: list[dict], store: dict, now: Optional[datetime] = None) -> list[dict]:
     """Documents still to read: never fully read, or read before their status
-    moved (a resumed pass must not keep yesterday's state)."""
+    moved (a resumed pass must not keep yesterday's state). A detail-blocked
+    document with its history and an unchanged status waits a week."""
+    now = now or datetime.now(timezone.utc)
+
     def stale(d):
         rec = store.get(d["guid"], {})
-        return (not (rec.get("has_full") and rec.get("has_history"))
-                or rec.get("status", "").strip().lower() != d["status"].strip().lower())
+        if rec.get("status", "").strip().lower() != d["status"].strip().lower():
+            return True
+        if d["kind"] == "grant" and "children" not in rec:
+            return True    # side panel (invoice/QTR -> grant links) not read yet
+        if rec.get("detail_blocked") and rec.get("has_history"):
+            return _blocked_retry_due(rec, now)
+        return not (rec.get("has_full") and rec.get("has_history"))
     return [d for d in docs if stale(d)]
+
+
+def blocked_due(store: dict, now: datetime, limit: int = BLOCKED_RETRY_PER_CYCLE) -> list[dict]:
+    """The cycle's weekly retry of detail-blocked documents, oldest first."""
+    due = [(r["detail_blocked"].get("at", ""), g, r) for g, r in store.items()
+           if r.get("detail_blocked") and _blocked_retry_due(r, now)]
+    return [{"id": r.get("number", ""), "kind": r.get("kind", ""), "status": r.get("status", ""),
+             "parts": ["full", "history"], "guid": g, "url": r.get("url", "")}
+            for _, g, r in sorted(due, key=lambda t: t[0])[:limit]]
 
 
 async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
@@ -2408,7 +1809,7 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
     store, orgs = load_store(DOC_STORE), load_store(ORG_STORE)
     todo = deep_todo(docs, store)
     print(f"[Deep] {len(docs)} documents, {len(docs) - len(todo)} already stored, {len(todo)} to read")
-    attempted, failed = 0, []
+    attempted, failed, blocked = 0, [], []
     try:
         for d in todo:
             if limit is not None and attempted >= limit:
@@ -2419,6 +1820,8 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
                 failed.append(d["id"])
                 continue
             upsert_doc(store, d["guid"], d["kind"], d["id"], d["status"], doc)
+            if doc.get("detail_blocked"):
+                blocked.append(d["id"])
             if attempted % DEEP_SAVE_EVERY == 0:
                 save_store(DOC_STORE, store)
                 print(f"[Deep] {attempted}/{len(todo)} read, {len(failed)} failed")
@@ -2439,8 +1842,9 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
         _write_snapshots(reports)
         write_cycle_status(state="ok", last_success=stamp, last_attempt=stamp, pulled=attempted,
                            pending=[], events=0, message="deep pass complete")
-    print(f"[Deep] read {attempted - len(failed)}, failed {len(failed)}, complete={complete}")
-    return {"read": attempted - len(failed), "failed": failed, "complete": complete}
+    print(f"[Deep] read {attempted - len(failed)} ({len(blocked)} detail-blocked by GEARS), "
+          f"failed {len(failed)}, complete={complete}")
+    return {"read": attempted - len(failed), "failed": failed, "blocked": blocked, "complete": complete}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2488,11 +1892,14 @@ def _next_seventh_on_or_after(d: date) -> date:
 
 def period_end(number: str) -> Optional[date]:
     """Last day of the period a document reports on, from its number:
-    '...-INV-Jul-2026-...' -> 2026-07-31; '...-QTR1-2026-...' -> 2025-12-31."""
+    '...-INV-Jul-2026-...' -> 2026-07-31; '...-INV-Oct-2026-...' -> 2025-10-31;
+    '...-QTR1-2026-...' -> 2025-12-31. The year in both is the FISCAL year (Oct-Sep), so
+    Oct-Dec fall in the previous calendar year (292 of 298 Oct-Dec invoices' periods agree)."""
     number = document_key(number)
     inv = re.search(r"-INV-([A-Z][a-z]{2})-(\d{4})-", number)
     if inv and inv.group(1) in MONTHS:
-        return _month_end(int(inv.group(2)), MONTHS[inv.group(1)])
+        fy, month = int(inv.group(2)), MONTHS[inv.group(1)]
+        return _month_end(fy - 1 if month >= 10 else fy, month)
     qtr = re.search(r"-QTR(\d)-(\d{4})-", number)
     if qtr:
         q, fy = int(qtr.group(1)), int(qtr.group(2))
@@ -2589,9 +1996,7 @@ def _grant_key(program: str, org_token: str, fy: str) -> tuple:
 def _doc_grant_key(number: str) -> Optional[tuple]:
     parts = document_key(number).split("-")
     if len(parts) >= 5 and parts[1] == "INV" and parts[2] in MONTHS:
-        year = int(parts[3])
-        fy = year + 1 if MONTHS[parts[2]] >= 10 else year
-        return _grant_key(parts[0], parts[4], str(fy))
+        return _grant_key(parts[0], parts[4], parts[3])   # the year is the fiscal year (see period_end)
     if len(parts) >= 4 and parts[1].startswith("QTR"):
         return _grant_key(parts[0], parts[3], parts[2])
     return None
@@ -2601,7 +2006,7 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
                      today: date) -> dict:
     """Annotates documents in place (due, awaiting_payment, held_days, cycle)
     and returns the Compliance Center lists."""
-    by_key = {}
+    by_key, by_num = {}, {document_key(g["number"]): g for g in grants}
     for g in grants:
         parts = g["number"].split("-")
         if len(parts) >= 3:
@@ -2618,7 +2023,9 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
     for kind, docs, due_fn, review_ranks in (("invoice", invoices, invoice_due, range(1, 5)),
                                              ("qtr", qtrs, qtr_due, range(1, 3))):
         for d in docs:
-            grant = by_key.get(_doc_grant_key(d["number"]) or ())
+            # GEARS' own side-panel link first; the number-derived key is the fallback
+            grant = by_num.get(document_key((d.get("parent_grant") or "").split("|")[0])) \
+                or by_key.get(_doc_grant_key(d["number"]) or ())
             if grant is None and d["number"].split("-")[0] == "EDUC":   # TRCC/EDU share EDUC-INV
                 key = _doc_grant_key(d["number"])
                 grant = by_key.get(("TRCC",) + key[1:]) if key else None
@@ -2682,7 +2089,11 @@ COUNTY_LOOKUP_NAME = "county_lookup.csv"   # static, committed; city -> county
 # State agencies serve the whole state; the map shows them apart (operator, Q8).
 STATEWIDE_RE = re.compile(r"^(Vermont |State of Vermont|Agency of |Department of )|"
                           r"(Department of|Agency of|State Police|Sheriffs' Association)", re.I)
-BUCKET_RE = re.compile(r"^(AdjBgt|Bgt|CPE|PE|Bal)([A-Z].*)$")
+# EDUC/EE/TRCC forms name their cells BgtSalaries, CPESalariesDUI, ...; the DRE form
+# prefixes them (lblBgtSalariesDRE, monAdjBgtSalariesDRE, monCPESalariesDRE,
+# lblCPEFedShare). Checked 2026-11-11: the prefixed names occur only on DRE
+# invoices (4,522 fields), never beside a bare twin, so one pattern serves all.
+BUCKET_RE = re.compile(r"^(?:lbl|mon)?(AdjBgt|Bgt|CPE|PE|Bal)([A-Z].*)$")
 BUCKET_KEYS = {"Bgt": "bgt", "AdjBgt": "adj", "PE": "prior", "CPE": "current", "Bal": "balance"}
 AGREEMENT_TYPE_RE = re.compile(r"-(GR|LU|MU)\d+")
 CONTACT_COLUMNS = ("Project Director", "PD Phone", "PD Email", "Financial Officer", "FO Phone", "FO Email",
@@ -2802,13 +2213,22 @@ def _doc_common(row: dict, rec: dict) -> dict:
             "organization": row.get("Grantee", "").strip(), "status": row.get("Status", "").strip(),
             "status_date": row.get("Status Date", "").strip(), "url": rec.get("url", ""),
             "history": rec.get("history", []), "attachments": rec.get("attachments"),
-            "pulled_at": rec.get("full_pulled_at"), "fields": rec.get("fields", {})}
+            "pulled_at": rec.get("full_pulled_at"), "fields": rec.get("fields", {}),
+            "detail_blocked": rec.get("detail_blocked")}
 
 
 def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, cycle,
                   today: Optional[date] = None) -> dict:
     by_number = {document_key(r.get("number", "")): r for r in store.values()}
     asr = {document_key(r.get("Application ID", "")): r for r in status_rows}
+    panel_parent = {document_key(c["number"]): document_key(r.get("number", ""))
+                    for r in store.values() if r.get("kind") == "grant"
+                    for lst in (r.get("children") or {}).values() for c in lst}
+
+    def parent(num: str, from_fields: str) -> tuple[str, str]:
+        if num in panel_parent:
+            return panel_parent[num], "grant side panel"
+        return (from_fields, "document fields") if from_fields else ("", "")
     invoices, qtrs = [], []
     for num, row in asr.items():
         kind = classify_kind(num)
@@ -2818,13 +2238,15 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
         doc = _doc_common(row, rec)
         fields = doc["fields"]
         if kind == "invoice":
-            doc.update(parent_grant=_text(fields.get("GrantNumber")), buckets=invoice_buckets(fields),
+            pg, src = parent(num, _text(fields.get("GrantNumber")))
+            doc.update(parent_grant=pg, parent_source=src, buckets=invoice_buckets(fields),
                        comments=_text(fields.get("Comments")),
                        submitted_by=_first_step_person(doc["history"], "Invoice Submitted"),
                        period_from=_text(fields.get("ReportFrom")), period_to=_text(fields.get("ReportTo")))
             invoices.append(doc)
         else:
-            doc.update(parent_grant=_text(fields.get("lblGrantNumber") or fields.get("GrantNumber")),
+            pg, src = parent(num, _text(fields.get("lblGrantNumber") or fields.get("GrantNumber")))
+            doc.update(parent_grant=pg, parent_source=src,
                        measures=qtr_measures(fields),
                        submitted_by=_first_step_person(doc["history"], "Progress Report Submitted"))
             qtrs.append(doc)
@@ -2845,6 +2267,7 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
             "contacts": {k: row[k] for k in CONTACT_COLUMNS if k in row},
             "history": rec.get("history", []), "attachments": rec.get("attachments"),
             "fields": rec.get("fields", {}), "pulled_at": rec.get("full_pulled_at"),
+            "detail_blocked": rec.get("detail_blocked"),
         })
 
     lookup = load_county_lookup()
@@ -2877,7 +2300,7 @@ def scrub_sensitive(obj):
     defence before publishing: the legacy FY19-24 file, for one, carries
     'Federal UEI Number' on every grant."""
     if isinstance(obj, dict):
-        return {k: scrub_sensitive(v) for k, v in obj.items() if not SENSITIVE_NAME_RE.search(str(k))}
+        return {k: scrub_sensitive(v) for k, v in obj.items() if not _is_sensitive_name(str(k))}
     if isinstance(obj, list):
         return [scrub_sensitive(v) for v in obj]
     return obj
@@ -2939,10 +2362,8 @@ async def run_pipeline(
     page: Page,
     stages: str,
     prior_register_override: Optional[str],
-    commit_snapshot: bool = False,
 ) -> None:
-    """Run the requested stages, in order: A, then B, then C, then C2 (2),
-    then D, then G.
+    """Run the requested stages, in order: A, then B, then C, then G.
 
     Stage C needs a "prior" register to diff against. If Stage B runs in
     this same pass, this preserves whatever grant_register.csv already
@@ -2950,11 +2371,6 @@ async def run_pipeline(
     (unless the caller explicitly overrides the prior path via
     --prior-register). If Stage B does NOT run this pass, Stage C reads
     the existing grant_register.csv as this run's "new" register.
-
-    Stage D needs the grant list (Grant Number / Landing Page / Document
-    GUID per row). It reuses `register_rows` if Stage B ran this same
-    pass; otherwise it reads the existing grant_register.csv from disk,
-    same fallback pattern as Stage C.
     """
     register_csv_path = OUTPUT_DIR / "grant_register.csv"
     prior_backup_path = OUTPUT_DIR / "grant_register.prior.csv"
@@ -3000,25 +2416,6 @@ async def run_pipeline(
         print(f"[Change Detection] new={len(result['new_grants'])} renamed={len(result['renamed'])} "
               f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
         print(f"[Change Detection] wrote -> {out_path}")
-
-    if "2" in stages:
-        run_stage_c2(commit_snapshot=commit_snapshot)
-
-    if "d" in stages:
-        if register_rows is None:
-            if not register_csv_path.exists():
-                print("[Stage D] no grant_register.csv found and Stage B did not run "
-                      "this pass -- skipping Stage D")
-            else:
-                with register_csv_path.open("r", newline="", encoding="utf-8") as f:
-                    register_rows = list(csv.DictReader(f))
-                print(f"[Stage D] Stage B not run this pass; using existing "
-                      f"{register_csv_path} ({len(register_rows)} row(s)) as the grant list")
-
-        if register_rows is not None:
-            d_results = await run_stage_d(page, register_rows)
-            expected = sum(1 for r in register_rows if r.get("Landing Page", "").strip())
-            stage_ok["d"] = len(d_results) == expected
 
     if "g" in stages:
         run_stage_g(stage_ok)
@@ -3088,23 +2485,21 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(
         description="v3 pipeline: Stage A (ReportBuilder reports), Stage B (grant register), "
-                     "Stage C (change detection), Stage C2 (change-feed detector), Stage D "
-                     "(budget + indirect cost refresh), Stage G (normalise/merge/publish, offline)"
+                     "Stage C (change detection), Stage G (normalise/merge/publish, offline)"
     )
     parser.add_argument(
         "--cdp",
         action="store_true",
         help=f"Attach to an already-logged-in browser over CDP at {CDP_URL}. Required for any "
-             f"stage combination that includes a, b, or d; ignored (not required) for c/2/g-only "
+             f"stage combination that includes a or b; ignored (not required) for c/g-only "
              f"runs, which never touch a browser.",
     )
     parser.add_argument(
         "--stages",
         default="abc",
-        help="Which stages to run this pass, any combination of a/b/c/2/d/g, e.g. 'ab', 'c', '2', "
-             "'d', or 'g' (default: abc). '2' is the Stage C2 change-feed detector; 'd' is the "
-             "Stage D budget/indirect-cost refresh. A stage combination made up of only c/2/g is "
-             "fully offline and does not require --cdp.",
+        help="Which stages to run this pass, any combination of a/b/c/g, e.g. 'ab', 'c' or 'g' "
+             "(default: abc). A stage combination made up of only c/g is fully offline and does "
+             "not require --cdp.",
     )
     parser.add_argument(
         "--prior-register",
@@ -3112,14 +2507,6 @@ def main() -> None:
         help="Path to a prior grant_register.csv for Stage C to diff against. Default: an "
              "auto-preserved pre-run snapshot of grant_register.csv, or the existing "
              "grant_register.csv itself if Stage B did not run this pass.",
-    )
-    parser.add_argument(
-        "--commit-snapshot",
-        action="store_true",
-        help="Only relevant when '2' is in --stages. Advances v3/data/status_snapshot.csv to the "
-             "just-read Application Status Report after Stage C2 writes change_plan.json. Default "
-             "False: the snapshot must not advance until the run that consumed the plan has "
-             "actually succeeded, so pass this only at the end of a successful run.",
     )
     parser.add_argument("--probe-doc", default=None, metavar="URL",
                         help="Debug: read one document (landing-page URL) and print counts. Needs --cdp.")
@@ -3149,18 +2536,18 @@ def main() -> None:
         return
 
     stages = args.stages.strip().lower()
-    if not stages or set(stages) - {"a", "b", "c", "2", "d", "g"}:
-        print(f"ERROR: --stages must be a combination of a/b/c/2/d/g only (got {args.stages!r})")
+    if not stages or set(stages) - {"a", "b", "c", "g"}:
+        print(f"ERROR: --stages must be a combination of a/b/c/g only (got {args.stages!r})")
         sys.exit(1)
 
-    needs_browser = bool(set(stages) & {"a", "b", "d"})
+    needs_browser = bool(set(stages) & {"a", "b"})
 
     if not needs_browser:
-        # c/2/g only -- purely offline stages. No browser, no CDP, ever (this is a
+        # c/g only -- purely offline stages. No browser, no CDP, ever (this is a
         # hard requirement for Stage G specifically: a portal scrape may be
         # running concurrently in the production folder and must not be
         # disturbed by this script also attaching to a browser).
-        run_offline_stages(stages, args.prior_register, args.commit_snapshot)
+        run_offline_stages(stages, args.prior_register)
         return
 
     if not args.cdp:
@@ -3168,19 +2555,16 @@ def main() -> None:
         print("Run: py master_scrape_v3.py --cdp")
         sys.exit(1)
 
-    asyncio.run(main_async(lambda page: run_pipeline(page, stages, args.prior_register, args.commit_snapshot)))
+    asyncio.run(main_async(lambda page: run_pipeline(page, stages, args.prior_register)))
 
 
-def run_offline_stages(
-    stages: str, prior_register_override: Optional[str], commit_snapshot: bool = False
-) -> None:
-    """Run any combination of the purely-offline stages (c, 2, g) with NO
+def run_offline_stages(stages: str, prior_register_override: Optional[str]) -> None:
+    """Run any combination of the purely-offline stages (c, g) with NO
     browser and NO CDP connection at all. Stage C here is the same offline
     diff the async pipeline's 'c' block runs (reads the existing
     grant_register.csv, writes register_changes.json) -- duplicated in
     miniature here rather than reusing run_pipeline() so this path never
-    touches asyncio/Playwright. Stage C2 (run_stage_c2) is inherently
-    offline already and is called directly, unduplicated.
+    touches asyncio/Playwright.
     """
     stage_ok: dict[str, bool] = {}
     register_csv_path = OUTPUT_DIR / "grant_register.csv"
@@ -3204,9 +2588,6 @@ def run_offline_stages(
             print(f"[Change Detection] new={len(result['new_grants'])} renamed={len(result['renamed'])} "
                   f"status_changed={len(result['status_changed'])} unchanged={len(result['unchanged'])}")
             print(f"[Change Detection] wrote -> {out_path}")
-
-    if "2" in stages:
-        run_stage_c2(commit_snapshot=commit_snapshot)
 
     if "g" in stages:
         run_stage_g(stage_ok)
