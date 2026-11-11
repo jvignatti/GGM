@@ -14,9 +14,10 @@ the same shape and the dashboard doesn't change. The script that writes it is
 | `cycle_status.json` | `{state, last_attempt, last_success, message, pulled, pending, events}` | every cycle, including quiet ones |
 
 `cycle_status.state` is one of `ok`, `quiet`, `session_expired`, `failed`, or
-`outside_hours`. The dashboard shows "Updated `last_success`". It turns amber when
-`last_success` is more than one hour old during 07:00–17:00 Mon–Fri, and shows a
-banner for `session_expired` / `failed`.
+`outside_hours`. The dashboard shows "GEARS data as of `last_success`". It turns amber when
+`last_success` is more than one hour old during 07:00–17:00 Mon–Fri **and** an update was
+attempted in the last 24 hours (JC, 2026-11-11: a PC where cycles run by hand stays neutral
+and says so in the tooltip), and red for `session_expired` / `failed`.
 
 ## Top level
 

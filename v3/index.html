@@ -188,16 +188,19 @@ addEventListener("hashchange",() => { const id = location.hash.slice(1); if (id 
     let cs = {};
     try { cs = await (await fetch("./api/cycle_status.json", {cache: "no-store"})).json(); } catch {}
     // DATASET-CONTRACT.md: the stamp is the last successful GEARS pull (not the offline build time);
-    // amber when it is more than an hour old inside 07:00–17:00 Mon–Fri; red on session_expired / failed.
+    // red on session_expired / failed. Amber (JC, 2026-11-11, Q-D) only where cycles actually run: an
+    // update was attempted in the last 24 h and the last success is more than an hour old inside
+    // 07:00–17:00 Mon–Fri. A PC where cycles run by hand stays neutral and says so in the tooltip.
     const last = cs.last_success ? new Date(cs.last_success) : built;
     const now = new Date(), inWindow = now.getDay() >= 1 && now.getDay() <= 5 && now.getHours() >= 7 && now.getHours() < 17;
-    const stale = inWindow && now - last > 36e5, broken = cs.state === "failed" || cs.state === "session_expired";
+    const cycling = cs.last_attempt && now - new Date(cs.last_attempt) < 864e5;
+    const stale = cycling && inWindow && now - last > 36e5, broken = cs.state === "failed" || cs.state === "session_expired";
     const st = $("#stamp");
     st.innerHTML = `<span class="dot"></span>GEARS data as of ${fmt(last)}`;
     st.classList.toggle("bad", broken); st.classList.toggle("warn", !broken && stale);
     st.title = [`Dataset built ${fmt(built)} · ${man.current}`,
       cs.state ? `Last update run: ${cs.state}${cs.last_attempt ? " · " + fmt(new Date(cs.last_attempt)) : ""}` : "",
-      cs.message || "", stale ? "No successful update in the last hour (cycles run by hand on this PC)" : ""].filter(Boolean).join("\n");
+      cs.message || "", stale ? "No successful update in the last hour" : cycling ? "" : "Cycles run by hand on this PC (no scheduled updates)"].filter(Boolean).join("\n");
     const data = await (await fetch("./api/" + man.current, {cache: "no-store"})).json();
     const fys = [...new Set(data.grants.map(g => String(g.fiscal_year || "")).filter(Boolean))].sort().reverse();
     $("#fy").innerHTML = fys.map(f => `<option ${f === FY ? "selected" : ""}>${f}</option>`).join("");
