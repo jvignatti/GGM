@@ -67,6 +67,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-size:12px;white-spac
 .bar{height:10px;background:var(--surface3);border-radius:4px;position:relative;min-width:70px}
 .bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--p-EDUC)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.orgbar{align-items:center;font-size:12.5px}
 input,select,button.tg{font:13px var(--sans);padding:5px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text)}
 button.tg{cursor:pointer}button.tg.on{background:var(--accent);border-color:var(--accent);color:#fff}
 input[type=search]{min-width:220px;flex:1}
@@ -75,16 +76,30 @@ svg .lbl{fill:var(--text);font:12px var(--sans)}
 svg .val{fill:var(--text-2);font:11px var(--mono)}
 svg .axis{stroke:var(--border-strong)}svg .gridl{stroke:var(--grid)}
 .lnk{fill-opacity:.38;transition:fill-opacity .12s}.lnk:hover{fill-opacity:.7}
-.heat td.c{width:56px;height:30px;text-align:center;font:11.5px var(--mono);border:2px solid var(--surface);border-radius:4px;padding:0}
-.heat td.org{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.heat td.c{width:34px;height:18px;text-align:center;vertical-align:middle;font:10px/1 var(--mono);border:2px solid var(--surface);border-radius:3px;padding:0;position:relative}
+.heat td.org{white-space:nowrap;max-width:420px;line-height:1.1;padding-top:2px;padding-bottom:2px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
 .c-on{background:var(--good-bg);color:var(--good-ink)}.c-late{background:var(--warn-bg);color:var(--warn-ink)}
 .c-blk{background:repeating-linear-gradient(45deg,var(--surface3) 0 4px,transparent 4px 7px);color:var(--muted)}
-.c-open{background:var(--accent-light);color:var(--accent)}.c-none{background:transparent}
-.tip{position:fixed;pointer-events:none;background:#0F172A;color:#fff;font-size:12px;padding:6px 9px;border-radius:6px;z-index:30;max-width:320px;box-shadow:var(--shadow);line-height:1.4}
+.c-open{background:var(--accent-light);color:var(--accent)}.c-none{background:transparent;color:var(--muted)}
+.c-bad{background:var(--crit-bg);color:var(--crit-ink)}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:1000px){.mapgrid{grid-template-columns:1fr}}
+svg.vtmap{width:100%;max-height:720px;display:block}svg.vtmap path:hover{stroke:var(--text);stroke-width:1.5}
+svg.vtmap .cname{font:10px var(--sans);fill:var(--text-2);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+svg.vtmap .pin{cursor:pointer}svg.vtmap .pin:hover{stroke:var(--text);fill-opacity:1}
+tr.row{cursor:pointer}tr.row:hover > td{background:var(--surface2)}
+tr.enf-detail > td{background:var(--surface2);padding:8px 10px}
+table.mini th,table.mini td{padding:4px 8px;font-size:12px}
+/* "?" = something to know: a small yellow dot pinned to the cell's top-right; the ✓ stays centred */
+.heat sup.q{position:absolute;top:2px;right:2px;width:3px;height:3px;border-radius:50%;background:#F5B700;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.legend sup.q{position:static;display:inline-block;vertical-align:middle;width:4px;height:4px;margin:0 6px 0 0;border-radius:50%;background:#F5B700}
+.tip{position:fixed;left:0;top:0;pointer-events:none;background:#0F172A;color:#fff;font-size:13px;padding:8px 11px;border-radius:7px;z-index:30;width:max-content;max-width:340px;box-shadow:var(--shadow);line-height:1.45}
 .muted{color:var(--muted)}a{color:var(--accent)}
 .note{font-size:12.5px;color:var(--text-2);background:var(--surface2);border-radius:var(--radius);padding:8px 10px;margin-top:8px}
 </style>
 <link rel="stylesheet" href="./theme.css">
+<script src="./settings.js"></script>
+<script src="./vt_geo.js"></script>
 <script>if (top !== self) document.documentElement.classList.add("embed");</script>
 </head>
 <body>
@@ -115,17 +130,34 @@ const gearsDate = s => { const m = /(\d+)\/(\d+)\/(\d{4})\s+(\d+):(\d+):(\d+)\s*
   let h = +m[4] % 12; if (/PM/i.test(m[7])) h += 12; return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]); };
 const isoDue = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59) : null; };
 const tip = $("#tip");
+// G-01: data-tip text comes from GEARS; the browser decodes the attribute, so writing it as HTML
+// would run any markup in an organization name. Escape it all, then allow back only <br> and <b>.
+const safeTip = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/&lt;(br|b|\/b)&gt;/g, "<$1>")
+  // character codes (&#39; &nbsp; &amp; ...) from labels escaped twice render as their character; a code can
+  // only ever produce text, never markup, so this keeps the protection above
+  .replace(/&amp;(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/g, "&$1;");
+// Lay the tooltip out at full width first (left:0), then place it: right of and below the cursor,
+// flipped left / up near the window edge. Measuring after placing let the edge squeeze it narrow.
+function placeTip(e) {
+  tip.style.left = "0px"; tip.style.top = "0px";
+  const w = tip.offsetWidth, h = tip.offsetHeight, g = 14;
+  const x = e.clientX + g + w > innerWidth - 8 ? Math.max(8, e.clientX - g - w) : e.clientX + g;
+  const y = e.clientY + g + h > innerHeight - 8 ? Math.max(8, e.clientY - g - h) : e.clientY + g;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
 document.addEventListener("mousemove", e => { const t = e.target.closest("[data-tip]"); if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = t.dataset.tip; tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px"; });
+  tip.innerHTML = safeTip(t.dataset.tip); tip.hidden = false; placeTip(e); });
 
 /* ═══ model ═════════════════════════════════════════════════════════ */
 let D, M, FY = "2026", view = "summary";
-const st = {gq: "", gprog: "", gstat: "", gsort: ["award", -1], osort: ["award", -1], wf: "invoice", heatProg: ""};
+const S = GGM.settings.get();
+const st = {gq: "", gprog: "", gstat: "", gsort: ["award", -1], osort: ["award", -1], wf: "invoice", orgProg: "", enfBy: "org", enfProg: "", enfOpen: "", mapProg: "", mapBy: "award", mapSel: ""};
 function build() {
   const norm = s => String(s || "").replace(/\s+/g, " ").trim();
   // grant → award (FAIN, sum of all funding lines) and funding sources
   const fain = {}; D.fain.forEach(f => { const k = norm(f["Application ID"]); const lines = [];
-    for (const n of "1234") { const a = parseFloat(f["Amount " + n]); if (a > 0) { const c = f["CFDA " + n] || "", p = c.split(" - ");
+    for (const n of "1234") { const a = parseFloat(String(f["Amount " + n] ?? "").replace(/[$,\s]/g, "")); if (a > 0) { const c = f["CFDA " + n] || "", p = c.split(" - ");
       lines.push({src: p.length > 2 ? p.slice(2).join(" ").replace(/Countermeasures|Programs?/g, "").trim() : (p[1] || c || "Unknown"), amt: a}); } }
     fain[k] = lines; });
   // Financial Report: ALL rows per grant (EE has several; amendments carry -1)
@@ -137,23 +169,29 @@ function build() {
   const cash = x => { if (Array.isArray(x)) x = x[x.length - 1]; const v = parseFloat(String(x ?? "").replace(/[$,\s]/g, "")); return isNaN(v) ? null : v; };
   const grants = D.grants.map(g => { const num = norm(g.number), rows = frFor(num), f = g.fields || {};
     const fainLines = fain[num] || [], original = fainLines.reduce((s, l) => s + l.amt, 0);
-    const cum = cash(f.AllFundsTotalCumulative), award = cum > 0 ? cum : original;
-    const amendNo = /^A\d+$/.test(String(f["Amendment#"] || "").trim()) ? String(f["Amendment#"]).trim() : (/-\d+$/.test(num) ? "A" + num.split("-").pop() : "");
-    // funding-source lines scaled to the amended total (FAIN doesn't say which source the increase came from)
-    const lines = original > 0 && award !== original ? fainLines.map(l => ({...l, amt: l.amt * award / original})) : fainLines;
+    // award, spent and match: the pipeline's grant money block (traceable to the grant's own records)
+    const mo = g.money || {}, award = mo.award ?? 0;
+    const amendNo = /^A\d+$/.test(String(f["Amendment#"] || "").trim()) ? String(f["Amendment#"]).trim() : (/-(?:GR|LU|MU)\d+-\d+$/i.test(num) ? "A" + num.split("-").pop() : "");   // review F-14
+    // FAIN funding lines as GEARS lists them. An amendment changes the total but GEARS does not say which
+    // source it came from, so the difference is its own "source not in GEARS" line -- never spread (G-02).
+    const diff = original > 0 ? award - original : 0;
+    const lines = Math.abs(diff) > 0.5 ? fainLines.concat([{src: "Amendment: source not in GEARS", amt: diff, unassigned: true}]) : fainLines;
+    const byMon = mo.claimed_by_month;
     return {...g, num, award, original, amended: Math.abs(award - original) > 0.5, amendNo, lines, frRows: rows,
-      spent: rows.length ? rows.reduce((s, f) => s + (+f["Total Monthly"] || 0), 0) : null,
-      month: FYM.map(m => rows.reduce((s, f) => s + (+f["Monthly " + MONF[m - 1]] || 0), 0)),
+      spent: mo.claimed ?? null, spentSource: mo.claimed_source || "", flags: mo.flags || [],
+      matchCommitted: mo.match_committed ?? null, matchProvided: mo.match_provided ?? null, totalProject: mo.total_project ?? null,
+      month: FYM.map(m => byMon ? (byMon[MON3[m - 1]] || 0) : rows.reduce((s, f) => s + (+f["Monthly " + MONF[m - 1]] || 0), 0)),
+      ext: byMon ? (byMon.Ext || 0) : rows.reduce((s, f) => s + (+f["Monthly Extra"] || 0), 0),   // Ext month (F-16)
       orgCode: (num.split("-")[2] || "").trim()}; });
-  const byNum = Object.fromEntries(grants.map(g => [g.num, g]));
-  const gkey = {}; grants.forEach(g => (gkey[`${g.program}|${g.orgCode}|${g.fiscal_year}`] ||= []).push(g));
+  // every number a grant has had (signature and amendments renumber it) resolves to that grant
+  const byNum = {}; grants.forEach(g => [...(g.number_history || []), g.num].forEach(n => byNum[norm(n)] = g));
   // invoices: period from the number (year = FISCAL year), due = 7th of the following month
   const invoices = D.invoices.map(i => { const num = norm(i.number), m = /-INV-([A-Z][a-z]{2})-(\d{4})-(.+)-\d+$/.exec(num);
     const mo = m ? MON3.indexOf(m[1]) + 1 : 0, fy = m ? +m[2] : 0, y = mo >= 10 ? fy - 1 : fy;
-    // due: the pipeline's date (7th of next month + catch-up/freeze rules), same one Needs attention uses
-    const due = i.due ? isoDue(i.due) : mo ? new Date(mo === 12 ? y + 1 : y, mo === 12 ? 0 : mo, 7, 23, 59) : null;
+    // due: views/settings.js recomputes it with this person's rules (due day, catch-up, freeze), same one Needs attention uses
+    const due = i.due ? isoDue(i.due) : null;   // no due date when the rule gives none (not executed, amendment in process): never invented (G-08)
     const pg = norm((i.parent_grant || "").split("|")[0]);
-    const g = byNum[pg] || (gkey[`${num.split("-")[0]}|${m ? m[3].trim() : ""}|${fy}`] || [])[0];
+    const g = byNum[pg] || null;   // the grant GEARS links it to; never guessed from the number
     const h = i.history || [], at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
     const sub = at("Invoice Submitted"), paid = at("Payment Processed");
     const b = i.buckets || {}, tot = (b.TotalTotal || b.Total || b.FedShare || {}).current;
@@ -163,8 +201,9 @@ function build() {
   const qtrs = D.qtrs.map(q => { const num = norm(q.number), m = /QTR(\d)-(\d{4})/.exec(num), h = q.history || [];
     const at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
     const qn = m ? +m[1] : 0, fy = m ? +m[2] : 0, endM = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9}[qn], ey = endM === 12 ? fy - 1 : fy;
-    const due = q.due ? isoDue(q.due) : endM ? new Date(endM === 12 ? ey + 1 : ey, endM === 12 ? 0 : endM, 7, 23, 59) : null, sub = at("Progress Report Submitted");
+    const due = q.due ? isoDue(q.due) : null, sub = at("Progress Report Submitted");   // never invented (G-08)
     return {...q, num, prog: num.split(/-|QTR/)[0], fy: String(fy), q: qn, org: norm(q.organization), due, sub,
+      grant: byNum[norm(String(q.parent_grant || "").split("|")[0])] || null,
       sentBack: h.some(t => /Modifications Required/.test(t.status)), onTime: sub && due ? sub <= due : null}; });
   M = {grants, invoices, qtrs, orgs: D.orgs, fys: [...new Set(grants.map(g => g.fiscal_year))].sort()};
 }
@@ -217,37 +256,45 @@ const progLegend = () => `<div class="legend">${PROGS.map(p => `<span><span clas
 const tableToggle = (id, html) => `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12.5px">Show as table</summary><div class="tw" id="${id}">${html}</div></details>`;
 
 /* ═══ views ═════════════════════════════════════════════════════════ */
-const VIEWS = {summary: "Summary", money: "Money flow", workflow: "Workflows", orgs: "Organizations", grants: "Grants", enforce: "Enforcement"};
+const VIEWS = {summary: "Summary", money: "Money flow", workflow: "Workflows", orgs: "Organizations", grants: "Grants", enforce: "Enforcement", map: "Funding map"};
 const fyG = () => M.grants.filter(g => g.fiscal_year === FY), fyI = () => M.invoices.filter(i => i.fy === FY), fyQ = () => M.qtrs.filter(q => q.fy === FY);
 
 function summary() {
   const G = fyG(), I = fyI(), Q = fyQ(), award = G.reduce((s, g) => s + g.award, 0), spentG = G.filter(g => g.spent != null), spent = spentG.reduce((s, g) => s + g.spent, 0);
   const paid = I.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid)), withSub = I.filter(i => i.onTime != null);
   const tile = (k, v, n) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
-  const monthly = PROGS.map(p => ({name: PNAME[p], color: pcol(p), vals: FYM.map((_, k) => G.filter(g => g.program === p).reduce((s, g) => s + g.month[k], 0))}));
+  // the Ext month is spending too (it is in Claimed): its own column when any grant has one (review F-16)
+  const hasExtM = G.some(g => g.ext > 0), mLabels = FYM.map(m => MON3[m - 1]).concat(hasExtM ? ["Ext"] : []);
+  const monthly = PROGS.map(p => ({name: PNAME[p], color: pcol(p), vals: FYM.map((_, k) => G.filter(g => g.program === p).reduce((s, g) => s + g.month[k], 0))
+    .concat(hasExtM ? [G.filter(g => g.program === p).reduce((s, g) => s + (g.ext || 0), 0)] : [])}));
   const byProg = PROGS.map(p => { const gs = G.filter(g => g.program === p); return {p, n: gs.length, award: gs.reduce((s, g) => s + g.award, 0), spent: gs.reduce((s, g) => s + (g.spent || 0), 0)}; });
-  return `<h2>FY${FY} at a glance</h2><p class="sub">Federal fiscal year Oct ${+FY - 1} – Sep ${FY}. Awards from each agreement's latest version (amendments included), spending from the SHSO Financial Report, timing from each document's GEARS status history.</p>
+  const OPEN = GGM.attention.active(D.compliance);   // acknowledged / disregarded / closed-FY items set aside
+  return `<h2>FY${FY} at a glance</h2><p class="sub">Federal fiscal year Oct ${+FY - 1} – Sep ${FY}. Awards from each agreement's latest version (amendments included), spending from each grant's submitted invoices (the SHSO Financial Report only where GEARS blocks the invoices), match as the grantees report it, timing from each document's GEARS status history.</p>
   <div class="tiles">
     ${tile("Awarded (as amended)", kmoney(award), `${G.length} grants · ${G.filter(g => g.status === "Agreement Executed").length} executed · ${G.filter(g => g.amended).length} amended +${kmoney(G.reduce((s, g) => s + g.award - g.original, 0))}`)}
-    ${tile("Spent (Financial Report)", spentG.length ? kmoney(spent) : "—", spentG.length ? `${pct(spent, spentG.reduce((s, g) => s + g.award, 0))} of their awards` : "not in the report yet")}
+    ${tile("Claimed (invoices)", spentG.length ? kmoney(spent) : "—", spentG.length ? `${pct(spent, spentG.reduce((s, g) => s + g.award, 0))} of their awards · ${G.filter(g => g.spentSource === "financial report").length} from the Financial Report (invoices blocked)` : "no invoices yet")}
+    ${(() => { const mg = G.filter(g => g.matchCommitted != null), prov = G.reduce((s, g) => s + (g.matchProvided || 0), 0), com = mg.reduce((s, g) => s + g.matchCommitted, 0);
+      return tile("Match provided", kmoney(prov), `of ${kmoney(com)} committed (${pct(prov, com)}) · total project ${kmoney(G.reduce((s, g) => s + (g.totalProject ?? g.award), 0))}`); })()}
     ${tile("Invoices", I.length, `${I.filter(i => i.status === "Payment Processed").length} paid · ${I.filter(i => i.blocked).length} detail blocked`)}
     ${tile("Submitted on time", withSub.length ? pct(withSub.filter(i => i.onTime).length, withSub.length) : "—", `of ${withSub.length} invoices with a submit date`)}
     ${tile("Submit → paid", paid.length ? Math.round(median(paid)) + " days" : "—", "median, invoices")}
     ${tile("Sent back", pct(I.filter(i => i.sentBack).length, I.length), "of invoices needed fixes")}
     ${tile("Progress reports", Q.length, `${Q.filter(q => q.status === "Progress Report Complete").length} complete`)}
   </div>
-  <div class="card"><div class="chead"><h3>Spending by month</h3><span class="muted">SHSO Financial Report, federal share, by program</span></div>${progLegend()}
-    ${stackedBars(FYM.map(m => MON3[m - 1]), monthly)}
-    ${tableToggle("t-month", `<table><thead><tr><th>Program</th>${FYM.map(m => `<th class="num">${MON3[m - 1]}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>${monthly.map(s => `<tr><td>${s.name}</td>${s.vals.map(v => `<td class="num">${v ? kmoney(v) : ""}</td>`).join("")}<td class="num">${kmoney(s.vals.reduce((a, b) => a + b, 0))}</td></tr>`).join("")}</tbody></table>`)}</div>
+  <div class="card"><div class="chead"><h3>Spending by month</h3><span class="muted">Federal share claimed on submitted invoices, by program</span></div>${progLegend()}
+    ${stackedBars(mLabels, monthly)}
+    ${tableToggle("t-month", `<table><thead><tr><th>Program</th>${mLabels.map(l => `<th class="num">${l}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>${monthly.map(s => `<tr><td>${s.name}</td>${s.vals.map(v => `<td class="num">${v ? kmoney(v) : ""}</td>`).join("")}<td class="num">${kmoney(s.vals.reduce((a, b) => a + b, 0))}</td></tr>`).join("")}</tbody></table>`)}</div>
   <div class="row2">
     <div class="card"><h3>Awarded vs spent by program</h3><p class="sub">Bar = spent; full width = awarded.</p>
       <table><thead><tr><th>Program</th><th class="num">Grants</th><th class="num">Awarded</th><th class="num">Spent</th><th style="width:34%">Used</th></tr></thead><tbody>
       ${byProg.map(r => `<tr><td><span class="sw" style="background:${pcol(r.p)}"></span>${PNAME[r.p]}</td><td class="num">${r.n}</td><td class="num">${kmoney(r.award)}</td><td class="num">${kmoney(r.spent)}</td>
         <td><div class="bar" data-tip="${PNAME[r.p]}: ${pct(r.spent, r.award)} used"><i style="width:${r.award ? Math.min(100, r.spent / r.award * 100) : 0}%;background:${pcol(r.p)}"></i></div></td></tr>`).join("")}</tbody></table></div>
     <div class="card"><h3>Needs attention now</h3><p class="sub">Live lists. Details in <a href="../index.html#attention" target="_top" onclick="try { if (parent !== window && parent.ggmNav) { parent.ggmNav('quality', 'compliance'); return false; } } catch (e) {}">Needs attention</a>.</p>
-      ${hbars([["Late (past due, with grantee)", D.compliance.late.length, "var(--warn)"], ["Sent back to grantee", D.compliance.sent_back.length, "var(--serious)"],
-        ["Waiting on SHSO", D.compliance.waiting_shso.length, "var(--p-EDUC)"], ["Delinquent grants", D.compliance.delinquent.length, "var(--crit)"],
-        ["Insurance expiring / expired", D.compliance.insurance.length, "var(--warn)"]].map(([label, v, color]) => ({label, v, color})), {w: 560})}</div>
+      ${hbars([["Late (past due, with grantee)", OPEN.late.length, "var(--warn)"], ["Sent back to grantee", OPEN.sent_back.length, "var(--serious)"],
+        ["Waiting on SHSO", OPEN.waiting_shso.length, "var(--p-EDUC)"], ["Delinquent grants", OPEN.delinquent.length, "var(--crit)"],
+        ["Insurance expiring / expired", OPEN.insurance.length, "var(--warn)"],
+        ["Reports with no parent grant (review)", (OPEN.parent_unknown || []).length, "var(--serious)"],
+        ["Money figures to review", (OPEN.review || []).length, "var(--serious)"]].map(([label, v, color]) => ({label, v, color})), {w: 560})}</div>
   </div>`;
 }
 
@@ -258,7 +305,8 @@ function moneyView() {
   const orgId = o => top.includes(o) ? "o:" + o : "o:Other";
   const nodes = [], links = {}; const add = (s, t, v) => { const k = s + "→" + t; links[k] = (links[k] || 0) + v; };
   const srcs = new Set();
-  G.forEach(g => { g.lines.forEach(l => { srcs.add(l.src); add("s:" + l.src, "p:" + g.program, l.amt); });
+  // an amendment that lowered the award has a negative "source not in GEARS" line: not drawn as a band
+  G.forEach(g => { g.lines.forEach(l => { if (l.amt <= 0) return; srcs.add(l.src); add("s:" + l.src, "p:" + g.program, l.amt); });
     add("p:" + g.program, orgId(g.organization), g.award);
     const sp = Math.min(g.award, g.spent || 0); add(orgId(g.organization), "x:spent", sp);
     add(orgId(g.organization), g.spent == null ? "x:nyr" : "x:left", g.award - sp); });
@@ -266,13 +314,13 @@ function moneyView() {
   PROGS.forEach(p => nodes.push({id: "p:" + p, label: PNAME[p], col: 1, color: pcol(p)}));
   top.forEach(o => nodes.push({id: "o:" + o, label: o, col: 2, color: "var(--text-2)"})); nodes.push({id: "o:Other", label: `Other organizations (${Object.keys(orgTot).length - top.length})`, col: 2, color: "var(--neutral)", order: 99});
   nodes.push({id: "x:spent", label: "Spent", col: 3, color: "var(--good)", order: 0}, {id: "x:left", label: "Not yet spent", col: 3, color: "var(--neutral)", order: 1},
-    {id: "x:nyr", label: "Not in Financial Report yet", col: 3, color: "var(--surface3)", order: 2});
+    {id: "x:nyr", label: "No invoices yet", col: 3, color: "var(--surface3)", order: 2});
   const progOfLink = (l, s, t) => s.id.startsWith("p:") ? pcol(s.id.slice(2)) : t.id.startsWith("p:") ? pcol(t.id.slice(2)) : "var(--neutral)";
   const L = Object.entries(links).map(([k, v]) => { const [s, t] = k.split("→"); return {s, t, v}; });
   const total = G.reduce((s, g) => s + g.award, 0);
   return `<h2>Money flow · FY${FY}</h2><p class="sub">Federal funding source → program → organization → spent or not. ${kmoney(total)} awarded to ${G.length} grants. Hover any band for the amount.</p>
   <div class="card">${progLegend()}${sankey(nodes, L, {h: 560, colorOf: progOfLink, fmt: money})}
-    <div class="note">Funding sources are the CFDA lines in the FAIN report (one grant can draw on several). "Spent" is the SHSO Financial Report total; FY${FY} grants without a Financial Report row show as "not in Financial Report yet".</div></div>
+    <div class="note">Funding sources are the CFDA lines in the FAIN report (one grant can draw on several). An amendment's change shows as "Amendment: source not in GEARS" (GEARS does not say which source it came from). "Spent" is the federal share claimed on each grant's submitted invoices (the Financial Report where GEARS blocks the invoices).</div></div>
   <div class="card"><h3>Largest awards</h3>${hbars(G.sort((a, b) => b.award - a.award).slice(0, 15).map(g => ({label: g.num, v: g.award, color: pcol(g.program),
      tip: `${esc(g.organization)}<br>spent ${g.spent == null ? "n/a" : money(g.spent)}`})), {fmt: kmoney, w: 1180, labW: 290})}</div>`;
 }
@@ -312,46 +360,116 @@ function workflowView() {
 }
 
 function orgsView() {
-  const G = fyG(), I = fyI(), Q = fyQ(), ins = {};
-  D.compliance.insurance.forEach(x => { const r = {expired: 0, "7": 1, "15": 2, "30": 3, "45": 4}[x.tier] ?? 5; if (!(x.org in ins) || r < ins[x.org].r) ins[x.org] = {r, tier: x.tier, reason: x.reason}; });
+  // one program filter for the whole Organizations section: table, invoice grid and QTR grid (operator 2026-12-04)
+  const op = st.orgProg, IA = fyI(), G = fyG().filter(g => !op || g.program === op), I = fyI().filter(i => !op || i.prog === op),
+    Q = fyQ().filter(q => !op || q.prog === op), ins = {};
+  D.compliance.insurance.forEach(x => { const r = x.tier === "expired" ? 0 : (GGM.rules.insTiers(S).indexOf(+x.tier) + 1 || 5); if (!(x.org in ins) || r < ins[x.org].r) ins[x.org] = {r, tier: x.tier, reason: x.reason}; });
   const names = [...new Set([...G.map(g => g.organization), ...I.map(i => i.org)])];
-  const orgMeta = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  // organization records by their GEARS id (org_guid), not by name: GEARS shortens some register names
+  // (INV-8); a name match is only the fallback for an organization with no grant this year (review F-10)
+  const lco = x => String(x || "").trim().toLowerCase();
+  const metaByGuid = Object.fromEntries(M.orgs.map(o => [lco(o.guid), o])), metaByName = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  const guidOfName = {}; G.forEach(g => { if (g.org_guid) guidOfName[g.organization] ||= lco(g.org_guid); });
+  const orgMetaOf = name => metaByGuid[guidOfName[name]] || metaByName[name] || {};
+  const insByGuid = {}; D.compliance.insurance.forEach(x => { const k = lco(x.guid), r = x.tier === "expired" ? 0 : (GGM.rules.insTiers(S).indexOf(+x.tier) + 1 || 5);
+    if (k && (!(k in insByGuid) || r < insByGuid[k].r)) insByGuid[k] = {r, tier: x.tier, reason: x.reason}; });
   let rows = names.map(o => { const gs = G.filter(g => g.organization === o), is = I.filter(i => i.org === o), qs = Q.filter(q => q.org === o);
     const award = gs.reduce((s, g) => s + g.award, 0), sp = gs.filter(g => g.spent != null), spent = sp.reduce((s, g) => s + g.spent, 0);
     const ws = is.filter(i => i.onTime != null), pd = is.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid));
-    return {o, county: orgMeta[o]?.county || "", grants: gs.length, award, spent: sp.length ? spent : null, used: sp.length && award ? spent / award : null,
+    const mg = gs.filter(g => g.matchCommitted != null);
+    const meta = orgMetaOf(o);
+    return {o, county: meta.county || "", grants: gs.length, award, spent: sp.length ? spent : null, used: sp.length && award ? spent / award : null,
+      match: mg.length ? gs.reduce((s, g) => s + (g.matchProvided || 0), 0) : null, matchCom: mg.reduce((s, g) => s + g.matchCommitted, 0),
       inv: is.length, blocked: is.filter(i => i.blocked).length, ontime: ws.length ? ws.filter(i => i.onTime).length / ws.length : null,
       pay: pd.length ? median(pd) : null, back: is.length ? is.filter(i => i.sentBack).length / is.length : null,
-      qtr: qs.length, qOn: qs.filter(q => q.onTime != null).length ? qs.filter(q => q.onTime).length / qs.filter(q => q.onTime != null).length : null, ins: ins[o]}; });
+      qtr: qs.length, qOn: qs.filter(q => q.onTime != null).length ? qs.filter(q => q.onTime).length / qs.filter(q => q.onTime != null).length : null, ins: insByGuid[lco(meta.guid)] || ins[o], vlct: !!((meta || {}).insurance || {}).vlct}; });
   const [sk, sd] = st.osort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
   const th = (k, l, num) => `<th class="s ${num ? "num" : ""}" data-os="${k}">${l}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rate = (v, good = .9, ok = .7) => v == null ? '<span class="muted">—</span>' : `<span class="pill ${v >= good ? "good" : v >= ok ? "warn" : "bad"}">${v >= good ? "✓" : v >= ok ? "!" : "✕"} ${Math.round(v * 100)}%</span>`;
-  // heat grid: org × month, invoices
-  const hp = st.heatProg, HI = I.filter(i => !hp || i.prog === hp), horgs = [...new Set(HI.map(i => i.org))].sort();
-  const cell = (o, m) => { const xs = HI.filter(i => i.org === o && i.mo === m); if (!xs.length) return `<td class="c c-none"></td>`;
-    const late = xs.filter(i => i.onTime === false).length, on = xs.filter(i => i.onTime === true).length, blk = xs.filter(i => i.blocked).length, open = xs.length - late - on - blk;
-    const cls = late ? "c-late" : blk === xs.length ? "c-blk" : on ? "c-on" : "c-open", sym = late ? "!" : blk === xs.length ? "✕" : on ? "✓" : "◷";
-    return `<td class="c ${cls}" data-tip="${esc(o)} · ${MON3[m - 1]}<br>${xs.map(i => `${esc(i.num)}: ${i.blocked ? "detail blocked" : i.onTime == null ? esc(i.status) : i.onTime ? "on time" : "late, submitted " + i.sub.toLocaleDateString()}`).join("<br>")}">${sym}${xs.length > 1 ? xs.length : ""}</td>`; };
-  return `<h2>Organizations · FY${FY}</h2><p class="sub">${rows.length} organizations. Click a column to sort. On time = submitted in GEARS by the 7th of the month after the period.</p>
-  <div class="card"><div class="scroll"><table><thead><tr>${th("o", "Organization")}${th("county", "County")}${th("grants", "Grants", 1)}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}
+  // heat grid: GRANT × month, invoices. ✓ = submitted (a small ? marks something to know: late,
+  // sent back, blocked detail); otherwise the due rule decides (views/settings.js, this person's settings).
+  const hp = op, R = GGM.rules, NOT_SUB = /in process|modifications required/i;
+  const todayU = R.localToday();
+  const fmtU = d => d ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toLocaleDateString() : "";
+  const HG = fyG().filter(g => (!hp || g.program === hp) && (R.firstExecution(g.history) || IA.some(i => i.grant === g)))
+    .sort((a, b) => a.organization.localeCompare(b.organization) || a.num.localeCompare(b.num));
+  const q = () => `<sup class="q"></sup>`;
+  // Reports GEARS links to no grant yet (operator 2026-12-02: never assigned by number). A grant whose period
+  // has none linked but an unlinked one with its program-organization-year shows "?": exists, needs review.
+  const lc = x => String(x || "").trim().toLowerCase(), ukey = (p, org, fy, tok) => `${p}|${lc(org)}|${fy}|${tok}`, orphan = {};
+  IA.filter(i => !i.grant).forEach(i => { const p = i.num.split("-"); (orphan[ukey(p[0], p[4], p[3], p[2])] ||= []).push(i); });
+  M.qtrs.filter(x => x.fy === FY && !x.grant).forEach(x => { const p = x.num.split("-"); (orphan[ukey(p[0], p[3], p[2], p[1])] ||= []).push(x); });
+  const orphansFor = (g, tok) => [g.program].concat(g.program === "TRCC" ? ["EDUC"] : []).flatMap(pp => orphan[ukey(pp, g.orgCode, g.fiscal_year, tok)] || []);
+  // Extra (Ext) invoices: rare, opened by SHSO; a column only when one exists, never "missing"
+  const isExt = i => /-INV-Ext-/i.test(i.num), hasExt = HG.some(g => IA.some(i => i.grant === g && isExt(i)));
+  const extCell = g => { const xs = IA.filter(i => i.grant === g && isExt(i)); if (!xs.length) return `<td class="c c-none"></td>`;
+    const sub = xs.find(i => !NOT_SUB.test(i.status)), head = `${esc(g.num)}<br>Extra invoice (opened by SHSO; optional, no due date)`;
+    return `<td class="c ${sub ? "c-on" : "c-open"}" data-tip="${head}<br>${xs.map(i => esc(i.num + ": " + i.status)).join("<br>")}">${sub ? "✓" : "◷"}</td>`; };
+  // One cell of a timeliness grid (invoice month or quarterly report): the documents for that period,
+  // the period's last day, a label for the tooltip, and what the document is called.
+  const tcell = (g, xs, close, label, noun, orph = []) => {
+    const ex = R.firstExecution(g.history), due = R.dueFor(close, ex, R.freezes(g.history), S);
+    const head = `${esc(g.num)}<br>${esc(g.organization)} · ${label}`;
+    const sub = xs.find(i => !NOT_SUB.test(i.status)), open = xs.find(i => NOT_SUB.test(i.status));
+    const td = (cls, sym, notes) => `<td class="c ${cls}" data-tip="${head}<br>${notes.map(esc).join("<br>")}">${sym}${cls.includes("has-q") ? q() : ""}</td>`;
+    const dueEnd = due && new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), 23, 59);
+    if (sub) {
+      const notes = [`Submitted${sub.sub ? " " + sub.sub.toLocaleDateString() : ""} · ${sub.status}`], flags = [];
+      if (due) notes.push(`Due ${fmtU(due)}`);
+      if (sub.sub && dueEnd && sub.sub > dueEnd)
+        flags.push(`Submitted ${Math.round(days(new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()), sub.sub))} days after the due date`);
+      if (sub.sentBack) flags.push("Sent back for modifications at least once");
+      if (sub.blocked) notes.push("Detail blocked by the GEARS error: status from the report only");   // GEARS' problem, not the grantee's: no ?
+      return td("c-on" + (flags.length ? " has-q" : ""), "✓", notes.concat(flags));
+    }
+    if (open && /modifications required/i.test(open.status)) return td("c-late has-q", "!", [`Sent back to the grantee: ${open.status}`]);
+    if (!xs.length && orph.length) return td("c-open has-q", "?", [`Needs review: ${orph.map(x => x.num + " (" + x.status + ")").join(", ")} exists in GEARS`,
+      "but GEARS does not link it to a grant yet (the grant's side panel was read before it was created).", "Not counted as missing or late. It is linked when the grant page is read again (--link-parents)."]);
+    if (close > todayU) return `<td class="c c-none"></td>`;                 // period not over yet
+    if (!ex) return td("c-none", "·", ["Not due: the agreement is not executed"]);
+    if (!due) return td("c-open has-q", "◷", ["Not due yet: an amendment is in process (due dates are frozen)"]);
+    const late = Math.round((todayU - due) / 864e5);
+    if (late <= 0) return td("c-open", "◷", [open ? `In process in GEARS, due ${fmtU(due)}` : `Not submitted, due ${fmtU(due)}`]);
+    const tier = R.lateTier(late, S);
+    return td(tier === "WARNING" ? "c-late" : "c-bad", "!", [`${open ? "In process, not submitted" : `No ${noun} in GEARS`} · ${late} days late (${tier.toLowerCase()})`, `Due ${fmtU(due)}`]);
+  };
+  const cell = (g, m) => {
+    const cy = m >= 10 ? +FY - 1 : +FY;
+    return tcell(g, IA.filter(i => i.grant === g && i.mo === m), new Date(Date.UTC(cy, m, 0)), `${MON3[m - 1]} ${cy}`, "invoice", orphansFor(g, MON3[m - 1]));
+  };
+  // quarterly reports: QTR1–QTR4, plus the final report (QTR5, due like QTR4) when Settings requires it
+  const QS = S.scope.finalReport ? [1, 2, 3, 4, 5] : [1, 2, 3, 4], QEND = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9};
+  const qOf = g => M.qtrs.filter(x => x.fy === FY && x.grant === g)
+    .map(x => ({...x, blocked: !!x.detail_blocked}));
+  const qcell = (g, n) => {
+    const y = QEND[n] === 12 ? +FY - 1 : +FY;
+    return tcell(g, qOf(g).filter(x => x.q === n), new Date(Date.UTC(y, QEND[n], 0)), n === 5 ? "final report (QTR5)" : `QTR${n} report`, "report", orphansFor(g, "QTR" + n));
+  };
+  return `<h2>Organizations · FY${FY}</h2><p class="sub">${rows.length} organizations${op ? ` with ${op} grants` : ""}. Click a column to sort. On time = submitted in GEARS by the 7th of the month after the period.</p>
+  <div class="filters orgbar"><span class="muted">Program (whole page):</span><button class="tg ${!op ? "on" : ""}" data-op="">All</button>${PROGS.map(p => `<button class="tg ${op === p ? "on" : ""}" data-op="${p}">${p}</button>`).join("")}</div>
+  <div class="card"><div class="chead"><h3>${op ? op + " grants" : "All programs"}</h3></div><div class="scroll"><table><thead><tr>${th("o", "Organization")}${th("county", "County")}${th("grants", "Grants", 1)}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}${th("match", "Match provided", 1)}
     ${th("inv", "Invoices", 1)}${th("ontime", "Invoices on time")}${th("pay", "Days to pay", 1)}${th("back", "Sent back")}${th("qtr", "QTRs", 1)}${th("qOn", "QTRs on time")}<th>Insurance</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td>${esc(r.o)}</td><td>${esc(r.county)}</td><td class="num">${r.grants}</td><td class="num">${kmoney(r.award)}</td><td class="num">${r.spent == null ? "—" : kmoney(r.spent)}</td>
       <td>${r.used == null ? "" : `<div class="bar" data-tip="${Math.round(r.used * 100)}% of award spent"><i style="width:${Math.min(100, r.used * 100)}%"></i></div>`}</td>
+      <td class="num">${r.match == null ? "—" : `<span data-tip="${money(r.match)} of ${money(r.matchCom)} committed">${kmoney(r.match)}</span>`}</td>
       <td class="num">${r.inv}${r.blocked ? ` <span class="pill none" title="detail blocked by GEARS">✕${r.blocked}</span>` : ""}</td><td>${rate(r.ontime)}</td><td class="num">${r.pay == null ? "—" : Math.round(r.pay)}</td>
       <td>${r.back == null ? "" : `<span class="mono">${Math.round(r.back * 100)}%</span>`}</td><td class="num">${r.qtr}</td><td>${rate(r.qOn)}</td>
-      <td>${r.ins ? `<span class="pill ${r.ins.tier === "expired" ? "bad" : "warn"}" data-tip="${esc(r.ins.reason)}">${r.ins.tier === "expired" ? "✕ expired" : "! " + r.ins.tier + "d"}</span>` : '<span class="pill good">✓</span>'}</td></tr>`).join("")}
+      <td>${r.vlct ? '<span class="pill good" data-tip="Insured through the Vermont League of Cities &amp; Towns (box checked in GEARS): no policy notices">✓ VLCT</span>' : r.ins ? `<span class="pill ${r.ins.tier === "expired" ? "bad" : "warn"}" data-tip="${esc(r.ins.reason)}">${r.ins.tier === "expired" ? "✕ expired" : "! " + r.ins.tier + "d"}</span>` : '<span class="pill good">✓</span>'}</td></tr>`).join("")}
     </tbody></table></div></div>
-  <div class="card heat"><div class="chead"><h3>Invoice timeliness by month</h3><span class="sp"></span>
-      <div class="filters" style="margin:0"><button class="tg ${!hp ? "on" : ""}" data-hp="">All</button>${PROGS.map(p => `<button class="tg ${hp === p ? "on" : ""}" data-hp="${p}">${p}</button>`).join("")}</div></div>
-    <div class="legend"><span><span class="sw c-on"></span>✓ on time</span><span><span class="sw c-late"></span>! late</span><span><span class="sw c-open"></span>◷ not submitted yet / in progress</span><span><span class="sw c-blk"></span>✕ detail blocked (GEARS error)</span><span>number = invoices that month</span></div>
-    <div class="scroll"><table><thead><tr><th>Organization</th>${FYM.map(m => `<th style="text-align:center">${MON3[m - 1]}</th>`).join("")}</tr></thead><tbody>
-    ${horgs.map(o => `<tr><td class="org" title="${esc(o)}">${esc(o)}</td>${FYM.map(m => cell(o, m)).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+  <div class="card heat"><div class="chead"><h3>Invoice timeliness by month${hp ? " · " + hp : ""}</h3></div>
+    <div class="legend"><span><span class="sw c-on"></span>✓ submitted</span><span><sup class="q"></sup>something to know: hover for why</span><span><span class="sw c-open"></span>◷ not due yet</span><span><span class="sw c-late"></span>! late (warning) or sent back</span><span><span class="sw c-bad"></span>! late (escalation / overdue)</span><span>· not executed</span><span>? exists in GEARS, not linked to a grant yet</span></div>
+    <div class="scroll"><table><thead><tr><th>Grant</th>${FYM.map(m => `<th style="text-align:center">${MON3[m - 1]}</th>`).join("")}${hasExt ? '<th style="text-align:center" data-tip="Extra invoice: opened by SHSO when a grantee missed a claim. Optional, never counted as missing.">Ext</th>' : ""}</tr></thead><tbody>
+    ${HG.map(g => `<tr><td class="org" title="${esc(g.num)} · ${esc(g.organization)}"><span class="mono" style="font-size:11px">${esc(g.num)}</span> <span class="muted" style="font-size:11px">· ${esc(g.organization)}</span></td>${FYM.map(m => cell(g, m)).join("")}${hasExt ? extCell(g) : ""}</tr>`).join("") || `<tr><td colspan="13" class="muted">No executed grants for this selection.</td></tr>`}</tbody></table></div></div>
+  <div class="card heat"><div class="chead"><h3>QTR timeliness by quarter${hp ? " · " + hp : ""}</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">Same grants as the invoice grid</span></div>
+    <div class="legend"><span><span class="sw c-on"></span>✓ submitted</span><span><sup class="q"></sup>something to know: hover for why</span><span><span class="sw c-open"></span>◷ not due yet</span><span><span class="sw c-late"></span>! late (warning) or sent back</span><span><span class="sw c-bad"></span>! late (escalation / overdue)</span><span>? exists in GEARS, not linked to a grant yet</span></div>
+    <div class="scroll"><table><thead><tr><th>Grant</th>${QS.map(n => `<th style="text-align:center">${n === 5 ? "Final" : "Q" + n}</th>`).join("")}</tr></thead><tbody>
+    ${HG.map(g => `<tr><td class="org" title="${esc(g.num)} · ${esc(g.organization)}"><span class="mono" style="font-size:11px">${esc(g.num)}</span> <span class="muted" style="font-size:11px">· ${esc(g.organization)}</span></td>${QS.map(n => qcell(g, n)).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No executed grants for this selection.</td></tr>`}</tbody></table></div></div>`;
 }
 
 function grantsView() {
   const q = st.gq.toLowerCase(), I = M.invoices, Q = M.qtrs;
   let rows = fyG().filter(g => (!st.gprog || g.program === st.gprog) && (!st.gstat || g.status === st.gstat) && (!q || (g.num + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
-    .map(g => { const is = I.filter(i => i.grant === g), qs = Q.filter(x => norm2(x.parent_grant) === g.num);
+    .map(g => { const is = I.filter(i => i.grant === g), qs = Q.filter(x => x.grant === g);
       return {...g, inv: is.length, paid: is.filter(i => i.status === "Payment Processed").length, late: is.filter(i => i.onTime === false).length,
         back: is.filter(i => i.sentBack).length, qtr: qs.length, used: g.spent != null && g.award ? g.spent / g.award : null}; });
   const [sk, sd] = st.gsort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
@@ -363,60 +481,196 @@ function grantsView() {
     <select id="gprog"><option value="">All programs</option>${PROGS.map(p => `<option ${st.gprog === p ? "selected" : ""}>${p}</option>`).join("")}</select>
     <select id="gstat"><option value="">All statuses</option>${stats.map(s => `<option ${st.gstat === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
   <div class="card"><div class="scroll"><table><thead><tr>${th("num", "Grant")}${th("organization", "Organization")}${th("program", "Prog")}${th("status", "Status")}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}
+    ${th("matchCommitted", "Match committed", 1)}${th("matchProvided", "Match provided", 1)}${th("totalProject", "Total project", 1)}
     ${th("inv", "Invoices", 1)}${th("late", "Late", 1)}${th("back", "Sent back", 1)}${th("qtr", "QTRs", 1)}</tr></thead><tbody>
     ${rows.map(g => `<tr><td class="mono" style="white-space:nowrap"><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.num)}</a></td><td>${esc(g.organization)}<div class="muted" style="font-size:12px">${esc(g.project_title || "")}</div></td>
       <td><span class="sw" style="background:${pcol(g.program)}"></span>${g.program}</td><td><span class="pill ${sp(g.status)}">${esc(g.status)}</span></td>
-      <td class="num">${g.award ? money(g.award) : "—"}${g.amended ? `<div class="muted" style="font-size:11.5px;white-space:nowrap" data-tip="Amendment ${g.amendNo}: ${money(g.original)} → ${money(g.award)}">${g.amendNo} · was ${money(g.original)}</div>` : g.amendNo ? `<div class="muted" style="font-size:11.5px">${g.amendNo} · no $ change</div>` : ""}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}</td>
+      <td class="num">${g.award ? money(g.award) : "—"}${g.amended ? `<div class="muted" style="font-size:11.5px;white-space:nowrap" data-tip="Amendment ${esc(g.amendNo)}: ${money(g.original)} → ${money(g.award)}">${esc(g.amendNo)} · was ${money(g.original)}</div>` : g.amendNo ? `<div class="muted" style="font-size:11.5px">${esc(g.amendNo)} · no $ change</div>` : ""}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}${g.spentSource === "financial report" ? `<div class="muted" style="font-size:11.5px" data-tip="GEARS blocks this grant's invoices: the figure is the SHSO Financial Report">Financial Report</div>` : ""}${g.flags.length ? `<div><span class="pill warn" data-tip="${g.flags.map(f => esc(f.text)).join("<br>")}">⚠ review</span></div>` : ""}</td>
       <td>${g.used == null ? "" : `<div class="bar" data-tip="${Math.round(g.used * 100)}% of award spent"><i style="width:${Math.min(100, g.used * 100)}%;background:${pcol(g.program)}"></i></div>`}</td>
+      <td class="num">${g.matchCommitted == null ? "—" : money(g.matchCommitted)}</td><td class="num">${g.matchProvided == null ? "—" : money(g.matchProvided)}</td><td class="num">${g.totalProject == null ? "—" : money(g.totalProject)}</td>
       <td class="num">${g.paid}/${g.inv}</td><td class="num">${g.late || ""}</td><td class="num">${g.back || ""}</td><td class="num">${g.qtr}</td></tr>`).join("")}
     </tbody></table></div></div>`;
 }
 const norm2 = s => String(s || "").split("|")[0].replace(/\s+/g, " ").trim();
 
+/* ═══ funding map ═══════════════════════════════════════════════════ */
+// Where the money goes: counties shaded by total awarded (one hue, light → dark), one circle per
+// organization at its town (area = awarded, colour = its main program). Statewide agencies and
+// out-of-state organizations have no single place: they are listed beside the map. Geography is
+// static public Census data (views/vt_geo.js); nothing is fetched.
+const TOWN_ALIAS = {"bonville": "winhall", "bondville": "winhall", "manchester center": "manchester", "barre town": "barre",
+  "ascutney": "weathersfield", "morrisville": "morristown", "white river junction": "hartford", "essex junction": "essex",
+  "saint johnsbury": "st. johnsbury", "saint albans": "st. albans city", "wrj": "hartford"};
+function placeOf(o) {
+  const T = (window.VT_GEO || {}).towns || {}, lc = s => String(s || "").trim().toLowerCase();
+  const name = lc(o.name), city = lc(o.city);
+  const own = /^city of (.+)$/.exec(name) || /^town of (.+)$/.exec(name);
+  const tries = [];
+  if (own) tries.push(name.startsWith("city of") ? own[1] + " city" : own[1]);
+  if (city) tries.push(TOWN_ALIAS[city], name.startsWith("town of") ? city : city + " city", city);
+  for (const k of tries.filter(Boolean)) if (T[k]) return {x: T[k].p[0], y: T[k].p[1], town: T[k].n, how: "town"};
+  return null;
+}
+function mapView() {
+  const G = fyG().filter(g => !st.mapProg || g.program === st.mapProg), geo = window.VT_GEO;
+  if (!geo) return `<p>Map data missing (views/vt_geo.js).</p>`;
+  const lcm = x => String(x || "").trim().toLowerCase();
+  const metaByGuidM = Object.fromEntries(M.orgs.map(o => [lcm(o.guid), o])), metaByNameM = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  const byOrg = {};
+  G.forEach(g => { const o = byOrg[g.organization] ||= {name: g.organization, guid: lcm(g.org_guid), grants: [], award: 0, spent: 0, prog: {}};
+    o.grants.push(g); o.award += g.award || 0; o.spent += g.spent || 0; o.prog[g.program] = (o.prog[g.program] || 0) + (g.award || 0); });
+  const orgs = Object.values(byOrg).map(o => { const m = metaByGuidM[o.guid] || metaByNameM[o.name] || {}, pl = placeOf({name: o.name, city: m.city});
+    const main = Object.entries(o.prog).sort((a, b) => b[1] - a[1])[0]?.[0] || "EDUC";
+    return {...o, city: m.city || "", county: m.county || "", main, place: pl}; });
+  const placed = orgs.filter(o => o.place && o.county !== "Statewide"), unplaced = orgs.filter(o => !o.place || o.county === "Statewide");
+  // county totals: organizations placed in that county (Census county of their town)
+  const fipsName = Object.fromEntries(geo.counties.map(c => [c.fips, c.name]));
+  const townCounty = o => { const t = Object.values(geo.towns).find(t => t.n === o.place.town); return t ? fipsName[t.c] : o.county; };
+  const C = {}; placed.forEach(o => { const c = townCounty(o); const x = C[c] ||= {award: 0, spent: 0, orgs: 0, grants: 0};
+    x.award += o.award; x.spent += o.spent; x.orgs++; x.grants += o.grants.length; });
+  const measure = st.mapBy === "spent" ? "spent" : "award";
+  const max = Math.max(1, ...Object.values(C).map(x => x[measure]));
+  const RAMP = ["#e8f1fc", "#c3dcf7", "#8fbdef", "#5797e0", "#2a6fc4"];      // one hue, light → dark
+  const step = v => v > 0 ? RAMP[Math.min(4, Math.floor(v / max * 5 - 1e-9))] : "var(--surface2)";
+  const rmax = Math.max(1, ...placed.map(o => o.award)), rad = v => 5 + 22 * Math.sqrt((v || 0) / rmax);
+  // organizations in the same town sit on a small ring so none hides another
+  const atTown = {}; placed.forEach(o => (atTown[o.place.town] ||= []).push(o));
+  Object.values(atTown).forEach(L => L.sort((a, b) => b.award - a.award).forEach((o, i) => {
+    const a = i * 2.4, r = i ? 9 + 4 * Math.sqrt(i) : 0; o.cx = o.place.x + r * Math.cos(a); o.cy = o.place.y + r * Math.sin(a); }));
+  const tipOrg = o => `<b>${esc(o.name)}</b><br>${esc(o.place ? o.place.town : o.city || "")}${o.county ? " · " + esc(o.county) : ""}<br>Awarded ${money(o.award)} · spent ${money(o.spent)}`
+    + o.grants.slice(0, 8).map(g => `<br>${esc(g.num)} · ${esc(g.program)}<br>&nbsp;&nbsp;${esc(g.project_title || "")} · ${money(g.award)}`).join("")
+    + (o.grants.length > 8 ? `<br>… ${o.grants.length - 8} more` : "");
+  const sel = st.mapSel && orgs.find(o => o.name === st.mapSel);
+  const svg = `<svg viewBox="0 0 ${geo.w} ${geo.h}" class="vtmap" role="img" aria-label="Vermont: awarded by county and organization">
+    ${geo.counties.map(c => { const x = C[c.name]; return `<path d="${c.d}" fill="${step(x ? x[measure] : 0)}" stroke="var(--surface)" stroke-width="1.5"
+      data-tip="<b>${esc(c.name)} County</b><br>${x ? `Awarded ${money(x.award)} · spent ${money(x.spent)}<br>${x.orgs} organization(s), ${x.grants} grant(s)` : "No grants placed here"}"/>`; }).join("")}
+    ${geo.counties.map(c => { const nums = c.d.match(/-?\d+(\.\d+)?/g).map(Number), xs = nums.filter((_, i) => !(i % 2)), ys = nums.filter((_, i) => i % 2);
+      return `<text x="${(Math.min(...xs) + Math.max(...xs)) / 2}" y="${(Math.min(...ys) + Math.max(...ys)) / 2}" class="cname">${esc(c.name)}</text>`; }).join("")}
+    ${[...placed].sort((a, b) => b.award - a.award).map(o => `<circle cx="${o.cx.toFixed(1)}" cy="${o.cy.toFixed(1)}" r="${rad(o.award).toFixed(1)}"
+      fill="${pcol(o.main)}" fill-opacity="${sel && sel !== o ? .35 : .8}" stroke="var(--surface)" stroke-width="2" class="pin" data-mo="${esc(o.name)}" data-tip="${esc(tipOrg(o))}"/>`).join("")}
+  </svg>`;
+  const total = orgs.reduce((s, o) => s + o.award, 0), totalSpent = orgs.reduce((s, o) => s + o.spent, 0);
+  const countyRows = Object.entries(C).sort((a, b) => b[1][measure] - a[1][measure]);
+  return `<h2>Funding map · FY${FY}</h2><p class="sub">Where the money goes: ${money(total)} awarded, ${money(totalSpent)} spent, ${orgs.length} organizations, ${G.length} grants. Counties are shaded by ${measure === "spent" ? "spending" : "award"}; each circle is an organization at its town (area = award, colour = its main program). Hover for names and projects, click a circle for its grants.</p>
+  <div class="filters"><span class="muted">Program</span>${[["", "All"], ...PROGS.map(p => [p, p])].map(([v, l]) => `<button class="tg ${(st.mapProg || "") === v ? "on" : ""}" data-mp="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:14px">Shade counties by</span>${[["award", "Awarded"], ["spent", "Spent"]].map(([v, l]) => `<button class="tg ${measure === v ? "on" : ""}" data-mb="${v}">${l}</button>`).join("")}</div>
+  <div class="mapgrid"><div class="card">${svg}
+      <div class="legend" style="margin-top:8px"><span>${measure === "spent" ? "Spent" : "Awarded"} by county:</span>${RAMP.map((c, i) => `<span><span class="sw" style="background:${c}"></span>${kmoney(max * i / 5)}–${kmoney(max * (i + 1) / 5)}</span>`).join("")}</div>
+      <div class="legend">${PROGS.map(p => `<span><span class="sw" style="background:${pcol(p)};border-radius:50%"></span>${esc(PNAME[p])}</span>`).join("")}<span class="muted">circle area = awarded</span></div></div>
+    <div>
+      ${sel ? `<div class="card" id="mapsel"><h3>${esc(sel.name)}</h3><p class="sub">${esc(sel.place ? sel.place.town : sel.city)} · ${esc(sel.county)} · awarded ${money(sel.award)} · spent ${money(sel.spent)}</p>
+        <table><thead><tr><th>Grant</th><th>Project</th><th class="num">Awarded</th><th class="num">Spent</th></tr></thead><tbody>
+        ${sel.grants.map(g => `<tr><td class="mono"><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.num)}</a></td><td>${esc(g.project_title || "")}</td><td class="num">${money(g.award)}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}</td></tr>`).join("")}
+        </tbody></table><p style="margin:8px 0 0"><a href="#" data-mo="">clear selection</a></p></div>` : ""}
+      <div class="card"><h3>By county</h3><table><thead><tr><th>County</th><th class="num">Orgs</th><th class="num">Grants</th><th class="num">Awarded</th><th class="num">Spent</th></tr></thead><tbody>
+        ${countyRows.map(([c, x]) => `<tr><td>${esc(c)}</td><td class="num">${x.orgs}</td><td class="num">${x.grants}</td><td class="num">${kmoney(x.award)}</td><td class="num">${kmoney(x.spent)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="card"><h3>Statewide and out-of-state</h3><p class="sub">No single town: state agencies serve all of Vermont.</p><table><tbody>
+        ${unplaced.sort((a, b) => b.award - a.award).map(o => `<tr class="row" data-mo="${esc(o.name)}"><td>${esc(o.name)}<div class="muted" style="font-size:11.5px">${esc(o.county || o.city || "")} · ${o.grants.length} grant(s)</div></td><td class="num">${kmoney(o.award)}</td></tr>`).join("") || '<tr><td class="muted">None</td></tr>'}</tbody></table></div>
+    </div></div>`;
+}
+
 function enforceView() {
-  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY));
-  const n = (r, k) => parseFloat(r[k]) || 0;
+  const n = (r, k) => parseFloat(String(r[k] ?? "").replace(/[$,\s]/g, "")) || 0;
   const DUI = Object.keys(D.supervisors[0] || {}).filter(k => /^DUI Arrests/.test(k));
-  const ag = {}; rows.forEach(r => { const a = (r["Agency Name"] || "").trim(); const x = ag[a] ||= {hours: 0, stops: 0, dui: 0, speed: 0, warn: 0, belt: 0, ped: 0, cost: 0, inv: 0};
-    x.hours += n(r, "Hours Patrolled"); x.stops += n(r, "Vehicles Stopped"); x.dui += DUI.reduce((s, k) => s + n(r, k), 0); x.speed += n(r, "Speeding Violations");
-    x.warn += n(r, "Warnings"); x.belt += n(r, "Safety Belt Violations"); x.ped += n(r, "Portable Electronic Device Violations"); x.cost += n(r, "Salaries Cost"); x.inv++; });
-  const A = Object.entries(ag).map(([a, x]) => ({a, ...x})).sort((p, q) => q.hours - p.hours);
-  const T = A.reduce((s, x) => { for (const k in x) if (typeof x[k] === "number") s[k] = (s[k] || 0) + x[k]; return s; }, {});
-  const tile = (k, v, nn) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${nn}</div></div>`;
+  const prog = r => String(r["Program Name"] || "").split(" ")[0];
+  const isDRE = st.enfProg === "DRE";
+  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY) && (!st.enfProg || prog(r) === st.enfProg));
+  // one invoice has several Supervisors rows (one per funding line): count each invoice once
+  const firstRow = new Set(), docs = new Set();
+  rows.forEach(r => { const d = String(r["Document Name"] || "").trim(); if (!docs.has(d)) { docs.add(d); firstRow.add(r); } });
+  const MONS = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Ext"];
+  const invByNum = Object.fromEntries(M.invoices.map(i => [i.num, i]));
+  const monthOf = r => (String(r["Document Name"] || "").split("-")[2] || "");
+  // the grant a monthly report belongs to: its invoice's grant, else the program-org-FY in its number
+  const grantOf = r => { const doc = String(r["Document Name"] || "").trim(), i = invByNum[doc];
+    if (i && i.grant) return i.grant.num;
+    const p = doc.split("-"); return p.length >= 5 ? `${p[0]}-${p[3]}-${p[4]} (no matching grant)` : doc; };
+  // EE grantees report patrol activity; DRE grantees report evaluations and tests. Each program gets
+  // its own columns; "EE + DRE" shows the patrol set (DRE rows then carry mostly hours and salaries).
+  const METRICS = isDRE ? [["Reports", r => firstRow.has(r) ? 1 : 0], ["Hours", r => n(r, "Total Hours")], ["Evaluations", r => n(r, "DRE Evaluations")],
+      ["Saliva swabs", r => n(r, "Saliva Roadside Swab Testing")], ["Evidentiary", r => n(r, "Evidentiary Tests")], ["Hand held", r => n(r, "Hand Held Tests")],
+      ["DRE processing h", r => n(r, "DRE Processing Hours")], ["Court h", r => n(r, "Court Hours")], ["Mileage", r => n(r, "Total Mileage")], ["Salaries", r => n(r, "Salaries Cost")]]
+    : [["Reports", r => firstRow.has(r) ? 1 : 0], ["Hours", r => n(r, "Hours Patrolled")], ["Stops", r => n(r, "Vehicles Stopped")],
+      ["DUI", r => DUI.reduce((s, k) => s + n(r, k), 0)], ["Speeding", r => n(r, "Speeding Violations")], ["Belt", r => n(r, "Safety Belt Violations")],
+      ["Device", r => n(r, "Portable Electronic Device Violations")], ["Warnings", r => n(r, "Warnings")], ["Salaries", r => n(r, "Salaries Cost")]];
+  const RATIO = isDRE ? ["Evaluations / 10 h", x => x.Hours ? (x.Evaluations / x.Hours * 10).toFixed(2) : "—"]
+                      : ["Stops / hour", x => x.Hours ? (x.Stops / x.Hours).toFixed(2) : "—"];
+  const zero = () => Object.fromEntries(METRICS.map(([k]) => [k, 0]));
+  const add = (x, r) => METRICS.forEach(([k, f]) => x[k] += f(r));
+  const groups = {};
+  rows.forEach(r => {
+    const org = (r["Agency Name"] || "").trim(), key = st.enfBy === "grant" ? grantOf(r) : org;
+    const x = groups[key] ||= {key, org, prog: new Set(), all: zero(), m: {}};
+    x.prog.add(prog(r)); add(x.all, r); add(x.m[monthOf(r)] ||= zero(), r);
+  });
+  const lead = isDRE ? ["Evaluations", "DRE evaluations"] : ["Hours", "Hours patrolled"];
+  const second = isDRE ? ["DRE processing h", "DRE processing hours"] : ["DUI", "DUI arrests"];
+  const A = Object.values(groups).sort((p, q) => q.all[lead[0]] - p.all[lead[0]] || q.all.Hours - p.all.Hours || p.key.localeCompare(q.key));
+  const T = zero(); A.forEach(x => METRICS.forEach(([k]) => T[k] += x.all[k]));
   const f = v => Math.round(v).toLocaleString();
-  return `<h2>Enforcement activity · FY${FY}</h2><p class="sub">From the Supervisors Report: what EE and DRE grantees reported on their invoices (${rows.length} reports, ${A.length} agencies).</p>
-  <div class="tiles">${tile("Hours patrolled", f(T.hours || 0), "grant-funded")}${tile("Vehicles stopped", f(T.stops || 0), "")}${tile("DUI arrests", f(T.dui || 0), "patrol + checkpoints")}
-    ${tile("Speeding", f(T.speed || 0), "violations")}${tile("Phone / device", f(T.ped || 0), "violations")}${tile("Salaries cost", kmoney(T.cost || 0), "reported")}</div>
-  <div class="row2"><div class="card"><h3>Hours patrolled by agency</h3>${hbars(A.slice(0, 16).map(x => ({label: x.a, v: x.hours, color: "var(--p-EE)", tip: `${f(x.stops)} stops · ${f(x.dui)} DUI arrests`})), {fmt: f})}</div>
-    <div class="card"><h3>DUI arrests by agency</h3>${hbars([...A].sort((p, q) => q.dui - p.dui).slice(0, 16).map(x => ({label: x.a, v: x.dui, color: "var(--p-DRE)", tip: `${f(x.hours)} hours patrolled`})), {fmt: f})}</div></div>
-  <div class="card"><h3>All agencies</h3><div class="scroll"><table><thead><tr><th>Agency</th><th class="num">Reports</th><th class="num">Hours</th><th class="num">Stops</th><th class="num">Stops / hour</th><th class="num">DUI</th><th class="num">Speeding</th><th class="num">Belt</th><th class="num">Device</th><th class="num">Warnings</th><th class="num">Salaries</th></tr></thead><tbody>
-    ${A.map(x => `<tr><td>${esc(x.a)}</td><td class="num">${x.inv}</td><td class="num">${f(x.hours)}</td><td class="num">${f(x.stops)}</td><td class="num">${x.hours ? (x.stops / x.hours).toFixed(2) : "—"}</td><td class="num">${f(x.dui)}</td><td class="num">${f(x.speed)}</td><td class="num">${f(x.belt)}</td><td class="num">${f(x.ped)}</td><td class="num">${f(x.warn)}</td><td class="num">${kmoney(x.cost)}</td></tr>`).join("")}
+  const fmt = (k, v) => typeof v === "string" ? v : k === "Salaries" ? kmoney(v) : f(v);
+  const tile = (k, v, nn) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${nn}</div></div>`;
+  const spark = vals => { if (vals.every(v => !v)) return '<span class="muted">—</span>'; const mx = Math.max(...vals, 1), w = 72, h = 20;
+    const pts = vals.map((v, i) => `${Math.round(i * w / (vals.length - 1 || 1))},${Math.round(h - v / mx * (h - 2))}`).join(" ");
+    return `<svg width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>`; };
+  const cols = METRICS.map(([k]) => k).filter(k => k !== "Reports");
+  const detail = x => { const ms = MONS.filter(m => x.m[m]);
+    const line = (label, get, trend = true) => `<tr><td>${label}</td>${ms.map(m => { const v = get(x.m[m]); return `<td class="num">${v && v !== "—" ? fmt(label, v) : '<span class="muted">—</span>'}</td>`; }).join("")}
+      <td class="num" style="font-weight:600;background:var(--surface2)">${fmt(label, get(x.all))}</td><td>${trend ? spark(ms.map(m => +get(x.m[m]) || 0)) : ""}</td></tr>`;
+    return `<tr class="enf-detail"><td colspan="${cols.length + 4}"><div class="scroll"><table class="mini"><thead><tr><th>Metric</th>${ms.map(m => `<th class="num">${m}</th>`).join("")}<th class="num">YTD</th><th>Trend</th></tr></thead><tbody>
+      ${METRICS.map(([k]) => line(k, o => o[k])).join("")}${line(RATIO[0], RATIO[1], false)}</tbody></table></div></td></tr>`; };
+  const by = st.enfBy === "grant" ? "grant" : "org", unit = by === "grant" ? "grant" : "agency";
+  const tiles = isDRE
+    ? tile("DRE evaluations", f(T.Evaluations), "") + tile("Evidentiary tests", f(T.Evidentiary), "") + tile("Saliva swabs", f(T["Saliva swabs"]), "roadside")
+      + tile("Hours", f(T.Hours), "total reported") + tile("DRE processing", f(T["DRE processing h"]), "hours") + tile("Salaries cost", kmoney(T.Salaries), "reported")
+    : tile("Hours patrolled", f(T.Hours), "grant-funded") + tile("Vehicles stopped", f(T.Stops), "") + tile("DUI arrests", f(T.DUI), "patrol + checkpoints")
+      + tile("Speeding", f(T.Speeding), "violations") + tile("Phone / device", f(T.Device), "violations") + tile("Salaries cost", kmoney(T.Salaries), "reported");
+  const bars = key => hbars([...A].sort((p, q) => q.all[key] - p.all[key]).slice(0, 16).map(x => ({label: x.key, v: x.all[key], color: key === lead[0] ? "var(--p-EE)" : "var(--p-DRE)", tip: esc(x.org)})), {fmt: f});
+  return `<h2>Enforcement activity · FY${FY}</h2><p class="sub">From the Supervisors Report: what ${st.enfProg || "EE and DRE"} grantees reported on their monthly invoices (${docs.size} reports, ${A.length} ${by === "grant" ? "grants" : "agencies"}). Click a row for its months and trend.</p>
+  <div class="filters"><span class="muted">Program</span>${[["", "EE + DRE"], ["EE", "EE"], ["DRE", "DRE"]].map(([v, l]) => `<button class="tg ${st.enfProg === v ? "on" : ""}" data-ep="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:14px">Show by</span>${[["org", "Organization"], ["grant", "Grant"]].map(([v, l]) => `<button class="tg ${by === v ? "on" : ""}" data-eb="${v}">${l}</button>`).join("")}</div>
+  <div class="tiles">${tiles}</div>
+  <div class="row2"><div class="card"><h3>${lead[1]} by ${unit}</h3>${bars(lead[0])}</div><div class="card"><h3>${second[1]} by ${unit}</h3>${bars(second[0])}</div></div>
+  <div class="card"><h3>All ${by === "grant" ? "grants" : "agencies"}</h3><div class="scroll"><table><thead><tr><th>${by === "grant" ? "Grant" : "Agency"}</th><th class="num">Reports</th>${cols.map(k => `<th class="num">${k}</th>`).join("")}<th class="num">${RATIO[0]}</th><th>Trend (${lead[0].toLowerCase()})</th></tr></thead><tbody>
+    ${A.map(x => { const open = st.enfOpen === by + "|" + x.key, ms = MONS.filter(m => x.m[m]);
+      return `<tr class="row" data-eo="${esc(by + "|" + x.key)}"><td style="white-space:nowrap">${open ? "▾" : "▸"} ${by === "grant" ? `<span class="mono">${esc(x.key)}</span><div class="muted" style="font-size:11.5px">${esc(x.org)} · ${[...x.prog].join("/")}</div>` : esc(x.key)}</td>
+      <td class="num">${f(x.all.Reports)}</td>${cols.map(k => `<td class="num">${fmt(k, x.all[k])}</td>`).join("")}<td class="num">${RATIO[1](x.all)}</td>
+      <td>${spark(ms.map(m => x.m[m][lead[0]]))}</td></tr>${open ? detail(x) : ""}`; }).join("")}
     </tbody></table></div></div>`;
 }
 
 /* ═══ shell ═════════════════════════════════════════════════════════ */
 function render() {
   $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === view ? "on" : ""}" data-v="${k}">${v}</button>`).join("");
-  $("#main").innerHTML = {summary, money: moneyView, workflow: workflowView, orgs: orgsView, grants: grantsView, enforce: enforceView}[view]();
+  $("#main").innerHTML = {summary, money: moneyView, workflow: workflowView, orgs: orgsView, grants: grantsView, enforce: enforceView, map: mapView}[view]();
 }
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); scrollTo(0, 0); } });
 $("#fy").addEventListener("change", e => { FY = e.target.value; render(); });
 $("#main").addEventListener("click", e => {
-  const t = e.target.closest("[data-wf],[data-hp],[data-os],[data-gs]"); if (!t) return;
+  const t = e.target.closest("[data-wf],[data-op],[data-os],[data-gs],[data-eb],[data-ep],[data-eo],[data-mp],[data-mb],[data-mo]"); if (!t) return;
+  if (t.dataset.mp != null) { st.mapProg = t.dataset.mp; st.mapSel = ""; }
+  if (t.dataset.mb) st.mapBy = t.dataset.mb;
+  const picked = t.dataset.mo != null;
+  if (picked) { e.preventDefault(); st.mapSel = st.mapSel === t.dataset.mo ? "" : t.dataset.mo; }
+  if (t.dataset.eb) { st.enfBy = t.dataset.eb; st.enfOpen = ""; }
+  if (t.dataset.ep != null) st.enfProg = t.dataset.ep;
+  if (t.dataset.eo) st.enfOpen = st.enfOpen === t.dataset.eo ? "" : t.dataset.eo;
   if (t.dataset.wf) st.wf = t.dataset.wf;
-  if (t.dataset.hp != null) st.heatProg = t.dataset.hp;
+  if (t.dataset.op != null) st.orgProg = t.dataset.op;
   if (t.dataset.os) st.osort = [t.dataset.os, st.osort[0] === t.dataset.os ? -st.osort[1] : -1];
   if (t.dataset.gs) st.gsort = [t.dataset.gs, st.gsort[0] === t.dataset.gs ? -st.gsort[1] : -1];
   render();
+  // the organization's card opens in the side column, often outside the visible area: bring it into view
+  if (picked && st.mapSel) { const c = $("#mapsel"); if (c) c.scrollIntoView({behavior: "smooth", block: "nearest"}); }
 });
 $("#main").addEventListener("input", e => { if (e.target.id === "gq") { st.gq = e.target.value; const p = e.target.selectionStart; render(); const el = $("#gq"); el.focus(); el.setSelectionRange(p, p); } });
 $("#main").addEventListener("change", e => { if (e.target.id === "gprog") { st.gprog = e.target.value; render(); } if (e.target.id === "gstat") { st.gstat = e.target.value; render(); } });
 (async () => {
   try {
     const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
-    D = await (await fetch("../api/" + man.current, {cache: "no-store"})).json();
+    D = GGM.rules.apply(await (await fetch("../api/" + man.current, {cache: "no-store"})).json(), S);   // due + Needs attention by this person's settings
     build();
-    $("#fy").innerHTML = M.fys.map(f => `<option ${f === FY ? "selected" : ""}>${f}</option>`).join("");
+    $("#fy").innerHTML = M.fys.map(f => `<option ${f === FY ? "selected" : ""}>${esc(f)}</option>`).join("");
     render();
   } catch (err) { $("#main").innerHTML = `<p>Could not load data: ${esc(err.message)}. Open through the local server.</p>`; console.error(err); }
 })();

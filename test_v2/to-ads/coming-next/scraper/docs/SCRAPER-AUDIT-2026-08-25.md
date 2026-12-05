@@ -1121,8 +1121,8 @@ its own grants. Keying contacts on organization would be wrong for 27 orgs.
 
 `/Organization/Index?keyID=…` carries **no role labels** (no Project Director /
 Financial Officer / Authorizing Official), **no `data-igx-alias` fields**, and a
-single email + phone for the org as a whole — for BAADA, `kemeyer802@gmail.com` /
-`(802) 365-7231`, which is one of the three people, not all three. Unusable even
+single email + phone for the org as a whole — for BAADA, a personal email / phone (removed 2026-12-02)
+which belong to one of the three people, not all three. Unusable even
 before D-8 rules it out.
 
 ### F-50 · Landing-page contact names agree with the Application Status Report

@@ -87,6 +87,7 @@ tr.sel td{background:var(--accent-light)}
 .list .it:hover{background:var(--surface2)}.list .it.on{background:var(--accent-light)}
 .list .it .t{font-family:var(--mono);font-size:12px}
 .list .it .o{font-size:12.5px;color:var(--text-2)}
+.gnav{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12.5px}.gnav button:disabled{opacity:.4;cursor:default}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 input,select{font:13px var(--sans);padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text)}
 input[type=search]{flex:1;min-width:160px}
@@ -114,14 +115,21 @@ input[type=search]{flex:1;min-width:160px}
 .tl .dur{font:12px var(--mono);color:var(--text-2);white-space:nowrap}
 .na{border:1.5px dashed var(--crit);background:var(--bad-bg);color:var(--text);border-radius:var(--radius);padding:10px 12px;font-size:13px}
 .na b{color:var(--bad)}
-.tip{position:fixed;pointer-events:none;background:var(--primary);color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;z-index:20;max-width:280px;box-shadow:var(--shadow)}
+.tip{position:fixed;left:0;top:0;pointer-events:none;background:var(--primary);color:#fff;font-size:13px;padding:8px 11px;border-radius:7px;z-index:20;width:max-content;max-width:340px;box-shadow:var(--shadow);line-height:1.45}
 .tabs2{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .tabs2 button{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:999px;padding:4px 12px;font:500 12.5px var(--head);cursor:pointer}
 .tabs2 button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button.mini{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:6px;padding:2px 8px;font:500 12px var(--head);cursor:pointer}
+button.mini:hover{border-color:var(--accent)}button.mini.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+tr.ackrow td{background:var(--surface2)}#ackReason{font:13px var(--sans);padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text);margin:0 6px}
+.fybar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 4px}
+.fychip{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:999px;padding:3px 11px;font:500 12px var(--head);cursor:pointer}
+.fychip.closed{background:var(--good-bg);color:var(--good);border-color:transparent}
 .muted{color:var(--muted)}
 a{color:var(--accent)}
 </style>
 <link rel="stylesheet" href="./theme.css">
+<script src="./settings.js"></script>
 <script>if (top !== self) document.documentElement.classList.add("embed");</script>
 </head>
 <body>
@@ -140,7 +148,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const money = n => n == null || isNaN(n) ? "—" : (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", {minimumFractionDigits: 0, maximumFractionDigits: 0});
 const MON = {Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
 const MNAME = Object.keys(MON);
-let D, BLK = [], missing = new Set(), view = "overview", state = {grant: null, invoice: null, cmp: "late", q: "", fy: "", prog: ""};
+let D, BLK = [], missing = new Set(), view = "overview", state = {grant: null, invoice: null, cmp: "late", q: "", fy: "", prog: "", ackOpen: null};
 
 /* ── data helpers ─────────────────────────────────────────────── */
 const parseGears = s => { // "9/28/2026 2:55:39 PM"
@@ -152,11 +160,19 @@ const parseGears = s => { // "9/28/2026 2:55:39 PM"
 const dur = ms => { if (ms == null || ms < 0) return ""; const d = ms / 864e5;
   return d >= 1 ? `${d.toFixed(d < 10 ? 1 : 0)} d` : `${Math.round(ms / 36e5)} h`; };
 // The year in an invoice number is the FISCAL year (Oct-Sep): EE-INV-Dec-2025 covers December 2024.
-const invMonth = num => { const m = /-INV-([A-Z][a-z]{2})-(\d{4})-/.exec(num); if (!m) return null; const mo = MON[m[1]], fy = +m[2]; return {y: mo >= 10 ? fy - 1 : fy, m: mo, fy}; };
+// a monthly invoice's period; Ext (extra) invoices have no month (null) -- see invFy / isExt
+const invMonth = num => { const m = /-INV-([A-Z][a-z]{2})-(\d{4})-/.exec(num); if (!m || !MON[m[1]]) return null; const mo = MON[m[1]], fy = +m[2]; return {y: mo >= 10 ? fy - 1 : fy, m: mo, fy}; };
+const isExt = num => /-INV-Ext-/i.test(num);
+const invFy = num => { const m = /-INV-[A-Za-z]{3}-(\d{4})-/.exec(num); return m ? +m[1] : ""; };
 const fyOfMonth = ({fy}) => fy;
 // grant key = program + org code + FY, so an invoice links to its grant even when its form fields are missing
-const grantKey = g => { const p = g.number.split("-"); return `${p[0]}|${(p[2] || "").trim()}|${p[1]}`; };
-const invKey = i => { const p = i.number.split("-"); const mo = invMonth(i.number); return mo ? `${p[0]}|${(p[4] || "").trim()}|${fyOfMonth(mo)}` : ""; };
+// an invoice's grant is the one GEARS links it to (D-27): every number a grant has had resolves to it;
+// never matched by program-organization-year
+let GRANT_BY_NUM = null, GRANT_BY_NUM_FOR = null;
+const grantOfDoc = doc => {
+  if (GRANT_BY_NUM_FOR !== D) { GRANT_BY_NUM = {}; GRANT_BY_NUM_FOR = D; D.grants.forEach(g => [...(g.number_history || []), g.number].forEach(n => GRANT_BY_NUM[String(n).replace(/\s+/g, " ").trim()] = g)); }
+  return GRANT_BY_NUM[String(doc.parent_grant || "").split("|")[0].replace(/\s+/g, " ").trim()] || null;
+};
 const curTotal = b => { if (!b) return null; const t = b.TotalTotal || b.Total || b.FedShare; return t ? t.current ?? null : null; };
 const SKIP = /^(Total$|TotalTotal|TotalDRE|TotalOP|TotalDUI|TotalDD|TotalEquip1|FedShare|MatchAmt|CashMatch|InKindMatch|ReqMatch|HardMatch|SoftMatch|Personal$|OpEx$|.*Violations)/;
 const LABEL = {Salaries:"Salaries & benefits",Contract:"Contract services",Supplies:"Supplies",Travel:"Travel / training",Equip:"Equipment",
@@ -176,12 +192,26 @@ const naBox = what => `<div class="na"><b>✕ Not available from GEARS.</b> ${wh
 
 /* ── tooltip ──────────────────────────────────────────────────── */
 const tip = $("#tip");
+// G-01: data-tip text comes from GEARS; the browser decodes the attribute, so writing it as HTML
+// would run any markup in an organization name. Escape it all, then allow back only <br> and <b>.
+const safeTip = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/&lt;(br|b|\/b)&gt;/g, "<$1>")
+  // character codes (&#39; &nbsp; &amp; ...) from labels escaped twice render as their character; a code can
+  // only ever produce text, never markup, so this keeps the protection above
+  .replace(/&amp;(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/g, "&$1;");
+// Lay the tooltip out at full width first (left:0), then place it: right of and below the cursor,
+// flipped left / up near the window edge. Measuring after placing let the edge squeeze it narrow.
+function placeTip(e) {
+  tip.style.left = "0px"; tip.style.top = "0px";
+  const w = tip.offsetWidth, h = tip.offsetHeight, g = 14;
+  const x = e.clientX + g + w > innerWidth - 8 ? Math.max(8, e.clientX - g - w) : e.clientX + g;
+  const y = e.clientY + g + h > innerHeight - 8 ? Math.max(8, e.clientY - g - h) : e.clientY + g;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
 document.addEventListener("mousemove", e => {
   const t = e.target.closest("[data-tip]");
   if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = t.dataset.tip; tip.hidden = false;
-  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
-  tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+  tip.innerHTML = safeTip(t.dataset.tip); tip.hidden = false; placeTip(e);
 });
 
 /* ── views ────────────────────────────────────────────────────── */
@@ -194,22 +224,24 @@ $("#nav").addEventListener("click", e => { const b = e.target.closest("button");
 function render() { nav(); $("#main").innerHTML = ({overview, coverage, blocked, compliance, grants})[view](); scrollTo(0, 0); }
 
 function overview() {
-  const c = D.compliance, invMiss = D.invoices.filter(i => missing.has(i.guid)).length, grMiss = D.grants.filter(g => missing.has(g.guid)).length;
+  const c = GGM.attention.active(D.compliance), invMiss = D.invoices.filter(i => missing.has(i.guid)).length, grMiss = D.grants.filter(g => missing.has(g.guid)).length;
   const tile = (k, v, n, go) => `<div class="tile ${go ? "click" : ""}" ${go ? `data-go="${go}"` : ""}><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
   return `<h2>What GGM holds now</h2><p class="sub">Built ${esc(new Date(D.generated).toLocaleString())} from the deep pass. Everything here was read from GEARS; nothing was typed in.</p>
   <div class="tiles">
     ${tile("Grants", D.grants.length, `${D.grants.filter(g => g.status === "Agreement Executed").length} executed · FY2025–2027`, "grants")}
     ${tile("Invoices", D.invoices.length.toLocaleString(), `${(D.invoices.length - invMiss).toLocaleString()} with full detail`, "coverage")}
-    ${tile("Progress reports", D.qtrs.length, "all with full detail", "coverage")}
+    ${tile("Progress reports", D.qtrs.length, `${(D.qtrs.length - D.qtrs.filter(q => missing.has(q.guid)).length).toLocaleString()} with full detail`, "coverage")}
     ${tile("Organizations", D.orgs.length, "address, county, insurance", null)}
   </div>
-  <h2>Needs attention today</h2><p class="sub">Worked out from the GEARS data on each build: due dates, send-backs, time waiting on SHSO and insurance expiry.</p>
+  <h2>Needs attention today</h2><p class="sub">Worked out from the GEARS data with your settings (Settings in the menu): due dates, send-backs, time waiting on SHSO and insurance expiry.</p>
   <div class="tiles">
     ${tile("Late", c.late.length, "invoice / QTR past due, still with grantee", "compliance:late")}
     ${tile("Sent back", c.sent_back.length, "modifications required", "compliance:sent_back")}
     ${tile("Waiting on SHSO", c.waiting_shso.length, "sitting at an SHSO review step", "compliance:waiting_shso")}
     ${tile("Delinquent", c.delinquent.length, "grants marked delinquent", "compliance:delinquent")}
-    ${tile("Insurance", c.insurance.length, "policies expiring ≤ 45 days or expired", "compliance:insurance")}
+    ${tile("Insurance", c.insurance.length, `policies expiring ≤ ${GGM.settings.get().insurance.t4} days or expired`, "compliance:insurance")}
+    ${tile("Parent unknown", (c.parent_unknown || []).length, "reports GEARS links to no grant: needs review", "compliance:parent_unknown")}
+    ${tile("Money review", (c.review || []).length, "grant figures that disagree between GEARS sources", "compliance:review")}
   </div>
   <h2>Data collected</h2><p class="sub">${(D.grants.length + D.invoices.length + D.qtrs.length - missing.size).toLocaleString()} of ${(D.grants.length + D.invoices.length + D.qtrs.length).toLocaleString()} documents read in full.
     ${missing.size} are blocked by a GEARS error: <a href="#" data-go="coverage">see which, and what that means</a>.</p>
@@ -223,7 +255,7 @@ function covBars(by) {
   for (const d of docs) { const k = by === "kind" ? d.kind : d.org; (groups[k] ||= {ok: 0, miss: 0})[missing.has(d.guid) ? "miss" : "ok"]++; }
   let rows = Object.entries(groups);
   if (by === "org") rows = rows.sort((a, b) => b[1].miss - a[1].miss || (b[1].ok + b[1].miss) - (a[1].ok + a[1].miss));
-  const max = Math.max(...rows.map(([, v]) => v.ok + v.miss));
+  const max = Math.max(1, ...rows.map(([, v]) => v.ok + v.miss));
   return `<div class="card"><div class="legend"><span><span class="sw" style="background:var(--series)"></span>Read in full</span>
       <span><span class="sw hatch"></span>✕ Not available (GEARS error)</span></div>
     <div class="cov">${rows.map(([k, v]) => {
@@ -250,24 +282,70 @@ function coverage() {
 }
 
 function compliance() {
-  const L = {late: "Late", sent_back: "Sent back", waiting_shso: "Waiting on SHSO", delinquent: "Delinquent", insurance: "Insurance"};
-  const items = D.compliance[state.cmp] || [];
+  const A = GGM.attention, st0 = A.state();
+  const L = {late: "Late", sent_back: "Sent back", waiting_shso: "Waiting on SHSO", delinquent: "Delinquent", insurance: "Insurance",
+             parent_unknown: "Parent unknown", review: "Money review"};
+  const all = Object.entries(D.compliance).flatMap(([list, xs]) => (xs || []).map(x => ({...x, list})));
+  const open = A.active(D.compliance);
+  const handled = all.filter(x => ["ack", "disregard"].includes(A.classify(x, st0)));
+  const closed = all.filter(x => A.classify(x, st0) === "closed");
+  const fys = [...new Set(all.map(x => x.fy).filter(Boolean))].sort();
+  const tab = (k, v, n) => `<button class="${k === state.cmp ? "on" : ""}" data-c="${k}">${v} · ${n}</button>`;
   const daysHead = {late: "Days overdue", sent_back: "Days with grantee", waiting_shso: "Days at step", insurance: "Days left", delinquent: ""}[state.cmp];
-  return `<h2>Needs attention</h2><p class="sub">GGM mirrors GEARS: an item drops off as soon as GEARS shows it fixed.</p>
-  <div class="tabs2" id="cmptabs">${Object.entries(L).map(([k, v]) => `<button class="${k === state.cmp ? "on" : ""}" data-c="${k}">${v} · ${D.compliance[k].length}</button>`).join("")}</div>
-  <div class="card tw"><table><thead><tr><th>Document</th><th>Organization</th><th>Reason</th><th>Since</th><th>Due</th>${daysHead ? `<th class="num">${daysHead}</th>` : ""}${state.cmp === "delinquent" ? "<th>Contacts</th>" : ""}</tr></thead><tbody>
-  ${items.sort((a, b) => (b.days ?? -1) - (a.days ?? -1)).map(x => `<tr><td class="mono">${esc(x.number) || '<span class="muted">organization</span>'}</td><td>${esc(x.org)}</td>
-    <td>${x.tier ? `<span class="pill ${x.tier === "expired" ? "bad" : +x.tier <= 15 ? "warn" : "info"}">${x.tier === "expired" ? "! expired" : "◷ " + x.tier + "-day"}</span> ` : ""}${esc(x.reason)}</td>
+  const docCell = x => `<td class="mono">${esc(x.number) || '<span class="muted">organization</span>'}${x.reason === "not in GEARS" ? ' <span class="pill bad" title="No document was ever created in GEARS for this period">not in GEARS</span>' : ""}</td>`;
+  // parent unknown: the grants it could belong to (same program, organization and fiscal year); never assigned
+  const candTxt = x => x.candidates ? `<div class="muted" style="font-size:11.5px">${x.candidates.length ? "Could be: " + x.candidates.map(esc).join(", ") : "No grant with this program, organization and year"}</div>` : "";
+  const reasonCell = x => `<td>${x.tier ? `<span class="pill ${x.tier === "expired" ? "bad" : +x.tier <= 15 ? "warn" : "info"}">${x.tier === "expired" ? "! expired" : "◷ " + x.tier + "-day"}</span> ` : ""}${esc(x.reason)}${candTxt(x)}</td>`;
+  const fyBar = `<div class="fybar"><span class="muted">Fiscal years</span>${fys.map(fy => { const c = st0.closedFY.includes(fy);
+      return `<button class="fychip ${c ? "closed" : ""}" data-fy="${esc(fy)}" title="${c ? "Completed: its items are set aside as FY closed. Click to reopen." : "Open: click to mark this fiscal year completed."}">FY${esc(fy)} · ${c ? "✓ completed" : "open"}</button>`; }).join("")}
+    <span class="muted" style="font-size:12px">A completed year's items move to "FY closed" (already scored; nothing can change). Saved in this browser.</span></div>`;
+  const tabs = `<div class="tabs2" id="cmptabs">${Object.entries(L).map(([k, v]) => tab(k, v, (open[k] || []).length)).join("")}${tab("handled", "Acknowledged / disregarded", handled.length)}${tab("closed", "FY closed", closed.length)}</div>`;
+  const head = `<h2>Needs attention</h2><p class="sub">GGM mirrors GEARS: an item drops off as soon as GEARS shows it fixed. Acknowledge or disregard an item to take it off the open lists; it stays under "Acknowledged / disregarded" with your reason.</p>${fyBar}${tabs}`;
+
+  if (state.cmp === "handled" || state.cmp === "closed") {
+    const rows = (state.cmp === "handled" ? handled : closed).sort((a, b) => String(b.fy).localeCompare(String(a.fy)) || (b.days ?? -1) - (a.days ?? -1));
+    return head + `<div class="card tw"><table><thead><tr><th>Document</th><th>Organization</th><th>List</th><th>Reason</th><th>Due</th><th>FY</th>${state.cmp === "handled" ? "<th>Your note</th><th></th>" : ""}</tr></thead><tbody>
+    ${rows.map(x => { const m = st0.marks[x.key];
+      return `<tr>${docCell(x)}<td>${esc(x.org)}</td><td>${esc(L[x.list] || x.list)}</td>${reasonCell(x)}<td class="mono">${esc(x.due || "")}</td><td class="mono">${esc(x.fy || "")}</td>
+      ${state.cmp === "handled" ? `<td><span class="pill ${m.status === "ack" ? "info" : "none"}">${m.status === "ack" ? "acknowledged" : "disregarded"}</span> ${esc(m.reason)}<div class="muted" style="font-size:11.5px">${esc(new Date(m.at).toLocaleString())}</div></td>
+        <td><button class="mini" data-unmark="${esc(x.key)}">Undo</button></td>` : ""}</tr>`; }).join("")
+      || `<tr><td colspan="8" class="muted">${state.cmp === "handled" ? "Nothing acknowledged or disregarded yet." : "No fiscal year is marked completed."}</td></tr>`}</tbody></table></div>`;
+  }
+
+  const items = [...(open[state.cmp] || [])].sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
+  const ncol = 6 + (daysHead ? 1 : 0) + (state.cmp === "delinquent" ? 1 : 0);
+  return head + `<div class="card tw"><table><thead><tr><th>Document</th><th>Organization</th><th>Reason</th><th>Since</th><th>Due</th>${daysHead ? `<th class="num">${daysHead}</th>` : ""}${state.cmp === "delinquent" ? "<th>Contacts</th>" : ""}<th></th></tr></thead><tbody>
+  ${items.map(x => { const editing = state.ackOpen && state.ackOpen.key === x.key;
+    return `<tr>${docCell(x)}<td>${esc(x.org)}</td>${reasonCell(x)}
     <td class="mono">${esc(x.since || "")}</td><td class="mono">${esc(x.due || "")}</td>${daysHead ? `<td class="num">${x.days ?? ""}</td>` : ""}
-    ${state.cmp === "delinquent" ? `<td style="font-size:12.5px">${esc(x.contacts?.["Project Director"] || "")}<br><span class="muted">${esc(x.contacts?.["PD Email"] || "")}</span></td>` : ""}</tr>`).join("")
-    || `<tr><td colspan="6" class="muted">Nothing on this list.</td></tr>`}</tbody></table></div>`;
+    ${state.cmp === "delinquent" ? `<td style="font-size:12.5px">${esc(x.contacts?.["Project Director"] || "")}<br><span class="muted">${esc(x.contacts?.["PD Email"] || "")}</span></td>` : ""}
+    <td style="white-space:nowrap"><button class="mini" data-ack="${esc(x.key)}" data-st="ack">Acknowledge</button> <button class="mini" data-ack="${esc(x.key)}" data-st="disregard">Disregard</button></td></tr>
+    ${editing ? `<tr class="ackrow"><td colspan="${ncol}"><b>${state.ackOpen.status === "ack" ? "Acknowledge" : "Disregard"}</b> ${esc(x.number || x.org)}: why?
+      <input id="ackReason" maxlength="500" placeholder="${state.ackOpen.status === "ack" ? "e.g. grantee emailed, submitting Friday" : "e.g. prior year, already scored"}" style="width:min(520px,100%)">
+      <button class="mini primary" data-ack-save="1">Save</button> <button class="mini" data-ack-cancel="1">Cancel</button>
+      ${state.ackOpen.status === "disregard" ? '<span class="muted" style="font-size:12px">A reason is required to disregard.</span>' : ""}</td></tr>` : ""}`; }).join("")
+    || `<tr><td colspan="${ncol}" class="muted">Nothing open on this list.</td></tr>`}</tbody></table></div>`;
+}
+
+// The grant list as filtered on screen (search, FY, program): Prev / Next and the arrow keys walk this order.
+function grantList() {
+  const q = state.q.toLowerCase();
+  return D.grants.filter(g => (!state.fy || g.fiscal_year === state.fy) && (!state.prog || g.program === state.prog)
+      && (!q || (g.number + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
+    .sort((a, b) => b.fiscal_year.localeCompare(a.fiscal_year) || a.organization.localeCompare(b.organization));
+}
+
+function stepGrant(dir) {
+  const list = grantList(); if (!list.length) return;
+  const k = list.findIndex(g => g.guid === state.grant), n = k < 0 ? 0 : Math.max(0, Math.min(list.length - 1, k + dir));
+  if (list[n].guid === state.grant) return;
+  state.grant = list[n].guid; state.invoice = null;
+  const y = scrollY; render(); scrollTo(0, y);   // stay where you are on the page
+  document.querySelector("#glist .it.on")?.scrollIntoView({block: "nearest"});
 }
 
 function grants() {
-  const q = state.q.toLowerCase();
-  const list = D.grants.filter(g => (!state.fy || g.fiscal_year === state.fy) && (!state.prog || g.program === state.prog)
-      && (!q || (g.number + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
-    .sort((a, b) => b.fiscal_year.localeCompare(a.fiscal_year) || a.organization.localeCompare(b.organization));
+  const list = grantList();
   const fys = [...new Set(D.grants.map(g => g.fiscal_year))].sort().reverse(), progs = [...new Set(D.grants.map(g => g.program))].sort();
   // First open: start on a grant that has invoices (the list leads with FY2027 "Review Complete" grants that have none yet).
   if (!state.grant && list.length) { const has = new Set(D.invoices.map(i => (i.parent_grant || "").split("|")[0].trim()));
@@ -275,8 +353,8 @@ function grants() {
   return `<h2>Grants &amp; invoices</h2><p class="sub">Pick a grant to see its spending by month, its budget categories and every invoice, with time spent at each review step.</p>
   <div class="split"><div>
     <div class="filters"><input type="search" id="gq" placeholder="Search grant, organization, project" value="${esc(state.q)}">
-      <select id="gfy"><option value="">All FY</option>${fys.map(f => `<option ${f === state.fy ? "selected" : ""}>${f}</option>`).join("")}</select>
-      <select id="gpr"><option value="">All programs</option>${progs.map(p => `<option ${p === state.prog ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+      <select id="gfy"><option value="">All FY</option>${fys.map(f => `<option ${f === state.fy ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+      <select id="gpr"><option value="">All programs</option>${progs.map(p => `<option ${p === state.prog ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>
     <div class="list" id="glist">${list.map(g => `<div class="it ${g.guid === state.grant ? "on" : ""}" data-g="${g.guid}">
       <div class="t">${esc(g.number)}${missing.has(g.guid) ? ' <span class="pill bad">✕ partial</span>' : ""}</div><div class="o">${esc(g.organization)} · ${esc(g.status)}</div></div>`).join("") || '<div class="it muted">No grants match.</div>'}</div>
   </div><div id="gdetail">${grantDetail()}</div></div>`;
@@ -284,10 +362,9 @@ function grants() {
 
 function grantDetail() {
   const g = D.grants.find(x => x.guid === state.grant); if (!g) return "";
-  const key = grantKey(g);
-  const invs = D.invoices.filter(i => { const pg = (i.parent_grant || "").split("|")[0].trim(); return pg ? pg === g.number : invKey(i) === key; })
+  const invs = D.invoices.filter(i => grantOfDoc(i) === g)
     .sort((a, b) => { const x = invMonth(a.number), y = invMonth(b.number); return (x ? x.y * 12 + x.m : 0) - (y ? y.y * 12 + y.m : 0); });
-  const qtrs = D.qtrs.filter(q => { const pg = (q.parent_grant || "").split("|")[0].trim(); return pg === g.number; });
+  const qtrs = D.qtrs.filter(q => grantOfDoc(q) === g);   // GEARS link, any number the grant has had (F-18)
   // Financial Report: "Grant Number" holds only the suffix (GR2005); the full number is in "Document Name".
   // Sum ALL matching rows (EE grants have several; amended grants carry a -1 suffix).
   const fin = D.financial.filter(f => { const n = (f["Document Name"] || "").trim(); return n === g.number || n.startsWith(g.number + "-"); });
@@ -304,9 +381,13 @@ function grantDetail() {
   const cats = latest ? Object.entries(latest.buckets).filter(([k, v]) => !SKIP.test(k) && v && ((v.bgt || 0) + (v.adj || 0) > 0 || (v.prior || 0) + (v.current || 0) > 0)) : [];
   const nMiss = invs.filter(i => missing.has(i.guid)).length;
   const sel = invs.find(i => i.guid === state.invoice);
+  const gl = grantList(), gk = gl.findIndex(x => x.guid === g.guid);
+  const gnav = gk < 0 ? "" : `<div class="gnav"><button class="mini" data-gnav="-1" ${gk === 0 ? "disabled" : ""} title="Previous grant (← or ↑)">‹ Prev</button>
+      <span class="muted">${gk + 1} of ${gl.length}</span>
+      <button class="mini" data-gnav="1" ${gk === gl.length - 1 ? "disabled" : ""} title="Next grant (→ or ↓)">Next ›</button></div>`;
   return `<div class="card">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mono" style="font-size:14px;font-weight:600">${esc(g.number)}</span>${statusPill(g.status)}
-      <a href="${esc(g.url)}" target="_blank" rel="noopener" style="margin-left:auto;font-size:12.5px">open in GEARS ↗</a></div>
+      ${gnav}<a href="${esc(g.url)}" target="_blank" rel="noopener" style="font-size:12.5px">open in GEARS ↗</a></div>
     <div class="kv"><div><span>Organization</span>${esc(g.organization)}</div><div><span>Spent (Financial Report)</span><span class="mono" style="font-size:14px;text-transform:none;color:var(--text);letter-spacing:0">${fin.length ? money(finTotal) : "—"}</span></div><div><span>Project</span>${esc(g.project_title || "—")}</div>
       <div><span>Program · FY</span>${esc(g.program)} · ${esc(g.fiscal_year)}</div><div><span>Status since</span>${esc(g.status_date)}</div>
       <div><span>Invoices · QTRs</span>${invs.length} · ${qtrs.length}</div><div><span>Financial Report rows</span>${fin.length}</div></div>
@@ -369,17 +450,16 @@ let notes = {}; try { notes = JSON.parse(localStorage.getItem(NOTES_KEY) || "{}"
 const saveNotes = () => { try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch {} };
 let bf = {org: "", prog: "", fr: "", checked: ""};
 function blockedRows() {
-  const grantsByKey = {};
-  D.grants.forEach(g => (grantsByKey[grantKey(g)] ||= []).push(g));
   const FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   return BLK.filter(b => b.kind === "invoice").map(b => {
     const norm = x => x.replace(/\s+/g, " ").trim();
     const inv = D.invoices.find(i => norm(i.number) === norm(b.number)) || {};
-    const mo = invMonth(b.number), prog = b.number.split("-")[0];
-    const gs = grantsByKey[invKey({number: b.number})] || [];
+    const mo = invMonth(b.number), ext = isExt(b.number), prog = b.number.split("-")[0];
+    const g = grantOfDoc(inv), gs = g ? [g] : [];
     const rows = D.financial.filter(f => gs.some(g => { const n = (f["Document Name"] || "").trim(); return n === g.number || n.startsWith(g.number + "-"); }));
-    const fr = rows.length && mo ? rows.reduce((s, f) => s + (+f["Monthly " + FULL[mo.m - 1]] || 0), 0) : null;
-    return {...b, prog, mo, fy: mo ? mo.fy : "", status_date: inv.status_date || "", grant: gs.map(g => g.number).join(", "), fr,
+    const col = ext ? "Monthly Extra" : mo ? "Monthly " + FULL[mo.m - 1] : null;
+    const fr = rows.length && col ? rows.reduce((s, f) => s + (+f[col] || 0), 0) : null;
+    return {...b, prog, mo, ext, fy: mo ? mo.fy : invFy(b.number), status_date: inv.status_date || "", grant: g ? g.number : "parent unknown", fr,
             frCat: fr == null ? "none" : fr === 0 ? "zero" : "money"};
   });
 }
@@ -424,7 +504,7 @@ function blocked() {
     <div class="tw"><table><thead><tr><th>Sampled</th><th>Invoice</th><th>Organization</th><th>Prog</th><th>Month · FY</th><th>Status</th><th class="num">Financial Report</th><th>Grant</th><th>Your note</th><th></th></tr></thead><tbody>
     ${rows.map(r => `<tr><td><input type="checkbox" data-chk="${esc(r.number)}" ${nt(r).checked ? "checked" : ""} aria-label="sampled"></td>
       <td class="mono" style="white-space:nowrap">${esc(r.number)}</td><td>${esc(r.org)}</td><td>${r.prog === "TRCC" ? '<span class="pill info">TRCC</span>' : esc(r.prog)}</td>
-      <td class="mono">${r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : ""} · FY${r.fy}</td><td>${statusPill(r.status)}</td><td class="num">${frPill(r)}</td>
+      <td class="mono">${r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : r.ext ? "Ext" : ""} · FY${r.fy}</td><td>${statusPill(r.status)}</td><td class="num">${frPill(r)}</td>
       <td class="mono" style="font-size:11.5px">${esc(r.grant) || '<span class="muted">—</span>'}</td>
       <td><input data-note="${esc(r.number)}" value="${esc(nt(r).note || "")}" placeholder="what you saw" style="width:180px"></td>
       <td><a href="${esc(r.url)}" target="_blank" rel="noopener" title="landing page only">↗</a></td></tr>`).join("")}
@@ -438,12 +518,36 @@ function blocked() {
     <p class="sub" style="margin-top:8px">Rule 3 covers the ${cnt(r => r.frCat === "money")} invoices that really are missing information. Everything else becomes explainable once the rule exists.</p></div>`;
 }
 
+function saveAck() {
+  const box = document.querySelector("#ackReason"), reason = (box?.value || "").trim();
+  if (state.ackOpen.status === "disregard" && !reason) { box.style.borderColor = "var(--bad)"; box.focus(); return; }
+  if (!GGM.attention.mark(state.ackOpen.key, state.ackOpen.status, reason)) { box.insertAdjacentHTML("afterend", ' <span class="pill bad">not saved: browser storage blocked</span>'); return; }
+  state.ackOpen = null; render();
+}
+$("#main").addEventListener("keydown", e => { if (e.target.id === "ackReason") { if (e.key === "Enter") saveAck(); if (e.key === "Escape") { state.ackOpen = null; render(); } } });
+addEventListener("storage", e => { if (e.key === GGM.attention.KEY && D) render(); });
+// Grants & invoices: arrow keys move to the previous / next grant in the list (not while typing)
+document.addEventListener("keydown", e => {
+  if (view !== "grants" || !D || e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,textarea")) return;
+  const dir = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[e.key];
+  if (dir) { e.preventDefault(); stepGrant(dir); }
+});
+
 /* ── events ───────────────────────────────────────────────────── */
 $("#main").addEventListener("click", e => {
   const go = e.target.closest("[data-go]");
   if (go) { e.preventDefault(); const [v, c] = go.dataset.go.split(":"); view = v; if (c) state.cmp = c; render();
     try { if (parent !== window && parent.ggmNav) parent.ggmNav("quality", v); } catch {} return; }
-  const c = e.target.closest("[data-c]"); if (c) { state.cmp = c.dataset.c; render(); return; }
+  const c = e.target.closest("[data-c]"); if (c) { state.cmp = c.dataset.c; state.ackOpen = null; render(); return; }
+  // Needs attention: acknowledge / disregard (with a reason), undo, completed fiscal years (views/settings.js)
+  const ack = e.target.closest("[data-ack]");
+  if (ack) { state.ackOpen = {key: ack.dataset.ack, status: ack.dataset.st}; render(); document.querySelector("#ackReason")?.focus(); return; }
+  if (e.target.closest("[data-ack-cancel]")) { state.ackOpen = null; render(); return; }
+  if (e.target.closest("[data-ack-save]")) { saveAck(); return; }
+  const um = e.target.closest("[data-unmark]"); if (um) { GGM.attention.unmark(um.dataset.unmark); render(); return; }
+  const fy = e.target.closest("[data-fy]");
+  if (fy) { GGM.attention.setClosed(fy.dataset.fy, !GGM.attention.isClosed(fy.dataset.fy)); render(); return; }
+  const gn = e.target.closest("[data-gnav]"); if (gn) { stepGrant(+gn.dataset.gnav); return; }
   const g = e.target.closest("[data-g]"); if (g) { state.grant = g.dataset.g; state.invoice = null; render(); return; }
   const i = e.target.closest("[data-i]");
   if (i) { state.invoice = state.invoice === i.dataset.i ? null : i.dataset.i; $("#gdetail").innerHTML = grantDetail();
@@ -471,7 +575,7 @@ $("#main").addEventListener("click", e => {
   if (e.target.id === "bfexport") {
     const rows = blockedRows(), q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = ["Invoice,Organization,Program,Month,FY,Status,Financial Report amount,Grant,Sampled,Note"]
-      .concat(rows.map(r => [r.number, r.org, r.prog, r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : "", r.fy, r.status, r.fr ?? "", r.grant,
+      .concat(rows.map(r => [r.number, r.org, r.prog, r.mo ? MNAME[r.mo.m - 1] + " " + r.mo.y : r.ext ? "Ext" : "", r.fy, r.status, r.fr ?? "", r.grant,
         (notes[r.number] || {}).checked ? "yes" : "", (notes[r.number] || {}).note || ""].map(q).join(","))).join("\r\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
     a.download = "blocked_invoices_sampling.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -482,7 +586,7 @@ $("#main").addEventListener("click", e => {
 (async () => {
   try {
     const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
-    D = await (await fetch("../api/" + man.current, {cache: "no-store"})).json();
+    D = GGM.rules.apply(await (await fetch("../api/" + man.current, {cache: "no-store"})).json());   // due + Needs attention by this person's settings
     // Blocked documents come from the dataset itself (detail_blocked, set by the pipeline since
     // 2026-11-08 and cleared when the weekly retry reads the document). The 2026-11-02 CSV is
     // kept only as the fallback for an older dataset that has no flag.

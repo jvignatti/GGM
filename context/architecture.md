@@ -140,11 +140,14 @@ Signal calculation filters out invoices with status `"Invoice In Process"`. The
 calendar display must do the same — showing a ✅ for an In-Process invoice while
 the signal flags it as missing creates a visible contradiction for the user.
 
-**INV-5: QTR4 is the last QTR that counts for compliance. QTR5 (Final Report)
-must not be required for Grant Completion in the Grantee Score.**
-QTR5 was removed from all compliance counting. The Grant Completion dimension of
-the Grantee Score must match — requiring QTR5 silently lowers scores for completed
-grants that lack a Final Report.
+**INV-5 (revised 2026-11-30): QTR5, the final report, is required by default, and every
+view counts the same set.** Operator decision 2026-11-30, superseding the earlier "QTR4
+is the last QTR" rule. QTR5 is due like QTR4 (the 7th after the FY's last quarter ends).
+v3 dashboard: one list, `QTR_REQ` in `views/directory.html` (Signal, Grantee Score grant
+completion, Word report) and `S.scope.finalReport` in `views/settings.js` (Needs
+attention); a person can turn QTR5 off in Settings → What is counted, and then every view
+drops it together. The pipeline's compliance always uses QTR1–QTR5 (the default). Never
+change one count without the others: a mixed set makes views and scores disagree.
 
 **INV-6: Grant numbers with trailing spaces are real data from the portal.**
 The portal generates grant numbers like `EE-2026-Vergennes -00003` with a trailing
@@ -189,6 +192,17 @@ field match OR Document Name starts with `gn + '-'`. Confirmed on 7 amendment gr
 as of 2026-06-06: EDUC-RutlandCSD-GR2007, VDH-MU0461, VDH-MU0459, BAADA-GR1997,
 EE-Vergennes-GR2001, EE-Washington-GR2027, EE-Winhall-GR2022. This pattern will
 recur on every future amendment.
+
+**INV-12 (2026-12-02): Nothing is guessed — links and figures come from GEARS traceability.**
+A report's grant comes only from GEARS: the grant's side panel, or the report's own grant-number
+field (every number the grant has had counts). Never from matching the number's program-org-FY,
+never by elimination; an unlinked report is listed as `parent_unknown` with its candidate grants.
+Spent = federal share on the grant's submitted invoices; match provided = what the grantee reported
+on them; the SHSO Financial Report is a cross-check (it double-counts some funding lines). When
+sources disagree, both figures are shown with a flag. Amounts are parsed with one helper that strips
+`$`, commas and spaces. Agreement files are matched by name by agreement type (GR / MU; LU internal),
+never "the first file". An amendment's change of award is shown as "source not in GEARS", never
+spread over funding sources.
 
 ## Data Join Keys (confirmed from live data)
 

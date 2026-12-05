@@ -95,6 +95,15 @@ def test_stage_g_reads_nothing_outside_v3(m, fixture, tmp_path, monkeypatch):
                       ("LEGACY_JSON", "data/legacy/old_gears_data.json")]:
         monkeypatch.setattr(m, name, tmp_path / rel if rel else tmp_path)
     (tmp_path / "data").mkdir()
+    # the core inputs Stage G requires (review F-04): one row each
+    (tmp_path / "data" / "Application Status Report SHSO.csv").write_text(
+        "Grantee,Application ID,Status,Status Date\nTown,EE-2026-Town-00001-GR1,Agreement Executed,01/01/26\n",
+        encoding="utf-8")
+    (tmp_path / "data" / "SHSO Financial Report.csv").write_text(
+        "Document Name,Grant Number,EA,Total Monthly\nEE-2026-Town-00001-GR1,GR1,NH1,0\n", encoding="utf-8")
+    (tmp_path / "data" / "grant_register.csv").write_text(
+        "Grant Number,Organization,Grant Name,Status,Sub Code,Status Date,Landing Page,Document GUID,Org GUID\n"
+        "EE-2026-Town-00001-GR1,Town,EE 2026,Agreement Executed,2026,01/01/26,u,g1,o1\n", encoding="utf-8")
     real_open = builtins.open
     allowed = [str(tmp_path), str(Path(m.__file__).resolve().parent)]
 
@@ -130,3 +139,34 @@ def test_invoice_buckets_dre(m):
     assert b["TotalDRE"] == {"bgt": 72599.5, "current": 533.53}
     assert b["FedShare"] == {"bgt": 72599.5, "current": 533.53, "balance": 66279.08}
     assert "GrantPayment" not in b and "PeriodBegin" not in b
+
+
+# Review P1 (2026-11-30): a failed run wrote the same dated file the manifest still
+# named, so the morning's good data was replaced by the afternoon's failed build.
+def test_failed_publish_keeps_current_file(m, tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "API_DIR", tmp_path)
+    m.publish_dataset({"schema": 2, "generated": "good", "grants": []}, {"a": True})
+    m.publish_dataset({"schema": 2, "generated": "bad", "grants": []}, {"a": False})
+    current = json.loads((tmp_path / "manifest.json").read_text())["current"]
+    assert json.loads((tmp_path / current).read_text())["generated"] == "good"
+
+
+def test_rotation_never_deletes_current(m, tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "API_DIR", tmp_path)
+    m.publish_dataset({"schema": 2, "generated": "good", "grants": []}, {"a": True})
+    for i in range(m.KEEP_DATED_FILES + 2):
+        m.publish_dataset({"schema": 2, "generated": f"bad{i}", "grants": []}, {"a": False})
+    current = json.loads((tmp_path / "manifest.json").read_text())["current"]
+    assert (tmp_path / current).exists()
+
+
+# Review F-04 / P10: a build whose core inputs are missing writes its file but never becomes current.
+def test_stage_g_missing_inputs_not_published(m, tmp_path, monkeypatch):
+    for name, rel in [("V3_ROOT", ""), ("OUTPUT_DIR", "data"), ("API_DIR", "api"),
+                      ("DOC_STORE", "data/doc_store.json"), ("ORG_STORE", "data/org_store.json"),
+                      ("CHANGE_LOG", "data/change_log.jsonl"), ("CYCLE_STATUS", "data/cycle_status.json"),
+                      ("LEGACY_JSON", "data/legacy/old_gears_data.json")]:
+        monkeypatch.setattr(m, name, tmp_path / rel if rel else tmp_path)
+    (tmp_path / "data").mkdir()
+    report = m.run_stage_g({})
+    assert report["published"] is False and not (tmp_path / "api" / "manifest.json").exists()

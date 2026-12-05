@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GGM · Vermont SHSO Grants</title>
 <link href="./vendor/fonts.css" rel="stylesheet">
+<script src="./views/settings.js"></script>
 <style>
 /* GGM shell. Layout and taste follow Adminator (MIT, Colorlib): fixed left sidebar,
    white top bar, cards on a pale blue-grey ground, data-theme dark mode.
@@ -47,6 +48,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);
 .chip{font:500 12px var(--sans);color:var(--text-2);background:var(--surface2);border:1px solid var(--border);border-radius:999px;padding:5px 11px;white-space:nowrap}
 .chip .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:6px;vertical-align:1px}
 .chip.warn .dot{background:var(--warn)}.chip.bad .dot{background:var(--bad)}
+.chip.custom{background:#FEF3C7;color:#B45309;border-color:transparent;cursor:pointer;font-weight:600}
+:root[data-theme="dark"] .chip.custom{background:#78350F;color:#FCD34D}
 select,.btn{font:500 13px var(--sans);color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer}
 .btn:hover,select:hover{border-color:var(--accent)}
 .btn.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
@@ -77,6 +80,7 @@ body.mini .it{justify-content:center;padding:8px 0}
   <div class="tools">
     <label class="fy" id="fyWrap" hidden>Fiscal year <select id="fy"></select></label>
     <button class="btn" id="legacy" hidden title="Include FY2019–FY2024 legacy grants">Legacy: ON</button>
+    <button class="chip custom" id="custom" hidden title="You are not on the default settings. Open Settings.">Custom settings</button>
     <span class="chip stamp" id="stamp"><span class="dot"></span>Loading…</span>
     <button class="btn" id="theme" title="Light / dark">🌙</button>
   </div>
@@ -98,7 +102,9 @@ const I = {  // simple line icons
   db:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   file:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
   block:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  map:'<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
   inv:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
 };
 // Every section: which view file, which view inside it, label, icon, colour, subtitle.
 const MENU = [
@@ -115,12 +121,16 @@ const MENU = [
   ["Analysis", [
     ["money",     "overview",  "money",      "Money flow",         "flow",  "c7", "Funding source → program → organization → spent"],
     ["workflow",  "overview",  "workflow",   "Workflows",          "steps", "c4", "Status flows and time spent at each review step"],
-    ["enforce",   "overview",  "enforce",    "Enforcement",        "car",   "c1", "Hours patrolled, stops, DUI arrests by agency"],
+    ["enforce",   "overview",  "enforce",    "Enforcement",        "car",   "c1", "EE and DRE activity by agency or grant: monthly detail and trend"],
+    ["map",       "overview",  "map",        "Funding map",        "map",   "c6", "Where the money goes: awarded and spent by county and organization, with names and projects"],
   ]],
   ["Data", [
     ["holds",     "quality",   "overview",   "What GGM holds",     "db",    "c6", "What was collected and how each document is read"],
     ["coverage",  "quality",   "coverage",   "Data collected",     "file",  "c5", "Coverage by organization and document type"],
     ["blocked",   "quality",   "blocked",    "Blocked invoices",   "block", "c8", "GEARS Modification Summary error: FR check, your sampling notes"],
+  ]],
+  ["You", [
+    ["settings",  "settings",  "settings",   "Settings",           "gear",  "c7", "Your due-date rules, Signal and score weights, insurance notices: saved in this browser, export / import / reset"],
   ]],
 ];
 const SEC = Object.fromEntries(MENU.flatMap(([, items]) => items.map(x => [x[0], {file: x[1], view: x[2], label: x[3], sub: x[6]}])));
@@ -169,6 +179,7 @@ async function go(id) {
   if (s.file === "overview") w.ggm.setFY(FY);
   if (s.file === "directory") $("#legacy").textContent = "Legacy: " + (w.ggm.isLegacy() ? "ON" : "OFF");
   w.ggm.show(s.view);
+  try { frames[s.file].contentWindow.focus(); } catch {}   // keyboard shortcuts work without a click first
 }
 $("#menu").onclick = e => { const b = e.target.closest(".it"); if (b) go(b.dataset.s); };
 $("#burger").onclick = () => innerWidth <= 900 ? document.body.classList.toggle("open") : document.body.classList.toggle("mini");
@@ -176,6 +187,17 @@ $("#fy").onchange = e => { FY = e.target.value; frames.overview && frames.overvi
 $("#legacy").onclick = async () => { const w = await frame("directory"); $("#legacy").textContent = "Legacy: " + (w.ggm.legacy() ? "ON" : "OFF"); };
 // a view that navigates itself (e.g. a "What GGM holds" tile) tells the shell, so sidebar/title/hash follow
 window.ggmNav = (file, view) => { const id = Object.keys(SEC).find(k => SEC[k].file === file && SEC[k].view === view); if (id && id !== cur) go(id); };
+/* per-person settings (views/settings.js): header marker, and reload the other views when they change */
+function showCustom() { const n = GGM.settings.changedFields().length, b = $("#custom");
+  b.hidden = !n; b.textContent = `Custom settings · ${n}`; b.title = GGM.settings.stamp() + ". Open Settings to review, export or reset."; }
+$("#custom").onclick = () => go("settings");
+window.ggmSettingsChanged = () => {
+  showCustom();
+  for (const [file, f] of Object.entries(frames)) if (file !== "settings") { f.remove(); delete frames[file]; delete ready[file]; }
+  if (cur && !frames[SEC[cur].file]) go(cur);   // the section on screen was one of them: reopen it with the new settings
+};
+addEventListener("storage", e => { if (e.key === GGM.settings.KEY) window.ggmSettingsChanged(); });
+showCustom();
 addEventListener("hashchange",() => { const id = location.hash.slice(1); if (id !== cur) go(id); });
 
 /* data stamp + fiscal years, from the same manifest every view reads */
@@ -203,7 +225,8 @@ addEventListener("hashchange",() => { const id = location.hash.slice(1); if (id 
       cs.message || "", stale ? "No successful update in the last hour" : cycling ? "" : "Cycles run by hand on this PC (no scheduled updates)"].filter(Boolean).join("\n");
     const data = await (await fetch("./api/" + man.current, {cache: "no-store"})).json();
     const fys = [...new Set(data.grants.map(g => String(g.fiscal_year || "")).filter(Boolean))].sort().reverse();
-    $("#fy").innerHTML = fys.map(f => `<option ${f === FY ? "selected" : ""}>${f}</option>`).join("");
+    // build the options as DOM nodes: a fiscal-year value from the data is text, never markup (review F-03)
+    $("#fy").replaceChildren(...fys.map(f => { const o = document.createElement("option"); o.textContent = f; o.selected = f === FY; return o; }));
   } catch (e) { $("#stamp").classList.add("bad"); $("#stamp").innerHTML = `<span class="dot"></span>Data not loaded`; }
 })();
 go(location.hash.slice(1) || "summary");

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GGM · Settings</title>
+<!-- Per-person settings. Stored only in this browser (localStorage, views/settings.js);
+     nothing is sent anywhere. Export / import move them between browsers as a .json file. -->
+<link href="../vendor/fonts.css" rel="stylesheet">
+<style>
+:root{--good:#16A34A;--good-bg:#DCFCE7;--warn:#B45309;--warn-bg:#FEF3C7;--bad:#DC2626;--bad-bg:#FEE2E2}
+:root[data-theme="dark"]{--good:#4ADE80;--good-bg:#14532D;--warn:#FCD34D;--warn-bg:#78350F;--bad:#F87171;--bad-bg:#7F1D1D}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font:14px/1.45 var(--sans)}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 80px}
+h2{font:600 16px var(--head);margin:0 0 2px}
+.sub{color:var(--muted);margin:0 0 12px;font-size:13px}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--bg);padding:10px 0 12px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.state{font:600 13px var(--sans);padding:5px 11px;border-radius:999px;background:var(--surface2);border:1px solid var(--border)}
+.state.custom{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.state.dirty{background:var(--accent-light);color:var(--accent);border-color:transparent}
+.sp{flex:1}
+button,.btn{font:500 13px var(--sans);color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default;border-color:var(--border)}
+button.link{border:0;background:none;color:var(--accent);padding:2px 4px;font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.card.sticky{position:sticky;top:64px}
+.head{display:flex;align-items:baseline;gap:8px}
+.head .sp{flex:1}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 96px 92px;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.f:first-of-type{border-top:0}
+.f label{font-weight:500}
+.f .help{grid-column:1/-1;color:var(--muted);font-size:12px;margin-top:-2px}
+.f input{width:96px;font:500 13px var(--mono);padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);text-align:right}
+.f input.sw{width:20px;height:20px;justify-self:end;accent-color:var(--accent)}
+.f input:focus{outline:2px solid var(--accent-light);border-color:var(--accent)}
+.f.changed label::after{content:"changed";margin-left:8px;font:600 10.5px var(--sans);color:var(--warn);background:var(--warn-bg);padding:1px 6px;border-radius:999px;vertical-align:1px}
+.f.err input{border-color:var(--bad);background:var(--bad-bg)}
+.unit{color:var(--muted);font-size:12px}
+.def{color:var(--text-faint);font-size:11.5px;grid-column:1/-1;margin-top:-4px}
+.errs{background:var(--bad-bg);color:var(--bad);border-radius:8px;padding:8px 12px;margin:8px 0 0;font-size:13px}
+.errs:empty{display:none}
+.note{background:var(--surface2);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--text-2)}
+.msg{font-size:13px;padding:8px 12px;border-radius:8px;margin-bottom:12px}
+.msg.ok{background:var(--good-bg);color:var(--good)}.msg.bad{background:var(--bad-bg);color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font:600 12px var(--sans);color:var(--text-2);padding:6px 8px;border-bottom:1px solid var(--border);background:var(--surface2)}
+td{padding:6px 8px;border-bottom:1px solid var(--border)}
+td.n,th.n{text-align:right;font-family:var(--mono);font-size:12.5px}
+td.up{color:var(--bad);font-weight:600}td.down{color:var(--good);font-weight:600}
+.how p{margin:0 0 8px;font-size:13px;color:var(--text-2)}
+.how b{color:var(--text)}
+.muted{color:var(--muted)}
+</style>
+<link rel="stylesheet" href="./theme.css">
+<script src="./settings.js"></script>
+<script>if (top !== self) document.documentElement.classList.add("embed");</script>
+</head>
+<body>
+<main id="main">
+  <div class="bar">
+    <span class="state" id="state">Default settings</span>
+    <span class="sp"></span>
+    <button class="primary" id="save" disabled>Save</button>
+    <button id="discard" disabled>Discard edits</button>
+    <button id="resetAll">Reset all to defaults</button>
+    <button id="export">Export…</button>
+    <button id="importBtn">Import…</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+  <div id="msg"></div>
+  <div class="grid">
+    <div id="sections"></div>
+    <div>
+      <div class="card sticky" id="previewCard">
+        <h2>What changes</h2>
+        <p class="sub">Your edits against your saved settings, on today's data. Save to apply them everywhere.</p>
+        <div id="preview" class="muted">Loading data…</div>
+      </div>
+      <div class="card how" id="how"></div>
+      <div class="card">
+        <h2>Fiscal years</h2>
+        <p class="sub">Mark a year completed once it is closed. Its late, sent-back and waiting items move to "FY closed" in Needs attention: already scored, nothing can change. Scores and Signals are not affected.</p>
+        <div id="fyList" class="muted">Loading…</div>
+      </div>
+      <div class="card">
+        <h2>Where these live</h2>
+        <p class="sub" style="margin-bottom:8px">Only in this browser, for you. Other people on this server keep their own.</p>
+        <div class="note">Export saves your settings and your SHSO scores (<span id="nScores">0</span> organizations) to a file you can import in another browser or give to a colleague. It also carries your completed fiscal years and the items you acknowledged or disregarded (<span id="nMarks">0</span>). Reset returns settings to the defaults; it does not delete your SHSO scores or acknowledgements.</div>
+        <h2 style="margin-top:14px">Data refresh</h2>
+        <p class="sub" style="margin-bottom:4px">Set on the server, the same for everyone.</p>
+        <div class="note" id="refresh">GEARS is read every 30 minutes, 07:00–17:00 Monday–Friday; insurance is re-checked weekly.</div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ST = GGM.settings, R = GGM.rules;
+let saved = ST.get(), draft = ST.get(), rawData = null;
+
+function render() {
+  const errs = ST.validate(draft), errKeys = new Set(errs.map(e => e.section + "." + e.key));
+  $("#sections").innerHTML = ST.SECTIONS.map(([sec, title, sub]) => {
+    const fs = ST.FIELDS.filter(f => f.section === sec);
+    const secChanged = fs.some(f => draft[sec][f.key] !== ST.DEFAULTS[sec][f.key]);
+    return `<div class="card"><div class="head"><h2>${esc(title)}</h2><span class="sp"></span>
+      ${secChanged ? `<button class="link" data-reset="${sec}">reset section</button>` : ""}</div>
+      <p class="sub">${esc(sub)}</p>
+      ${fs.map(f => {
+        const v = draft[sec][f.key], d = ST.DEFAULTS[sec][f.key], id = `${sec}.${f.key}`;
+        return `<div class="f ${v !== d ? "changed" : ""} ${errKeys.has(id) ? "err" : ""}">
+          <label for="${id}">${esc(f.label)}</label>
+          ${f.bool ? `<input id="${id}" type="checkbox" class="sw" ${v ? "checked" : ""}>` :
+            `<input id="${id}" type="number" inputmode="numeric" min="${f.min}" max="${f.max}" step="${f.step}" value="${Number.isFinite(v) ? v : ""}">`}
+          <span class="unit">${f.bool ? (v ? "on" : "off") : esc(f.unit)}</span>
+          ${f.help ? `<span class="help">${esc(f.help)}</span>` : ""}
+          ${v !== d ? `<span class="def">Default ${f.bool ? (d ? "on" : "off") : d + " " + esc(f.unit)}</span>` : ""}</div>`;
+      }).join("")}
+      <div class="errs">${errs.filter(e => e.section === sec).map(e => esc(e.msg)).join("<br>")}</div></div>`;
+  }).join("");
+  status(errs);
+  how();
+  schedulePreview();
+}
+
+function status(errs = ST.validate(draft)) {
+  const dirty = JSON.stringify(ST.diff(draft)) !== JSON.stringify(ST.diff(saved));
+  const n = ST.changedFields().length;
+  const el = $("#state");
+  el.className = "state " + (dirty ? "dirty" : n ? "custom" : "");
+  el.textContent = dirty ? "Unsaved edits" : n ? `Custom settings · ${n} changed from default` : "Default settings";
+  $("#save").disabled = !dirty || errs.length > 0;
+  $("#save").title = errs.length ? "Fix the highlighted values first" : "";
+  $("#discard").disabled = !dirty;
+  $("#resetAll").disabled = !n && !Object.keys(ST.diff(draft)).length;
+  $("#nScores").textContent = Object.keys(ST.shsoScores()).length;
+  $("#nMarks").textContent = Object.keys(GGM.attention.state().marks).length;
+}
+
+function flash(text, ok = true) { $("#msg").innerHTML = `<div class="msg ${ok ? "ok" : "bad"}">${text}</div>`; }
+function applied() {                       // saved settings changed: tell the shell so the other views reload
+  saved = ST.get();
+  try { if (parent !== window && parent.ggmSettingsChanged) parent.ggmSettingsChanged(); } catch {}
+}
+
+$("#sections").addEventListener("input", e => {
+  const t = e.target; if (t.tagName !== "INPUT") return;
+  const [sec, key] = t.id.split(".");
+  draft[sec][key] = t.type === "checkbox" ? (t.checked ? 1 : 0) : t.value === "" ? NaN : Number(t.value);
+  const errs = ST.validate(draft), errKeys = new Set(errs.map(x => x.section + "." + x.key));
+  // update this card in place (keeps focus); full redraw happens on blur
+  document.querySelectorAll("#sections .f").forEach(row => { const i = row.querySelector("input"); const [s2, k2] = i.id.split(".");
+    row.classList.toggle("changed", draft[s2][k2] !== ST.DEFAULTS[s2][k2]); row.classList.toggle("err", errKeys.has(i.id)); });
+  document.querySelectorAll("#sections .card").forEach(c => { const first = c.querySelector(".f input"); if (!first) return;
+    const sec2 = first.id.split(".")[0]; const box = c.querySelector(".errs");
+    if (box) box.innerHTML = errs.filter(x => x.section === sec2).map(x => esc(x.msg)).join("<br>"); });
+  status(errs); how(); schedulePreview();
+});
+$("#sections").addEventListener("change", () => render());
+$("#sections").addEventListener("click", e => {
+  const sec = e.target.dataset.reset; if (!sec) return;
+  draft[sec] = {...ST.DEFAULTS[sec]}; render();
+});
+$("#save").onclick = () => {
+  const r = ST.save(draft);
+  if (!r.ok) return flash(r.errors.map(x => esc(x.msg)).join("<br>"), false);
+  applied(); draft = ST.get(); render(); flash("Saved. Every view now uses these settings.");
+};
+$("#discard").onclick = () => { draft = ST.get(); render(); $("#msg").innerHTML = ""; };
+$("#resetAll").onclick = () => {
+  const b = $("#resetAll");
+  if (!b.dataset.confirm) { b.dataset.confirm = "1"; b.textContent = "Click again to reset"; setTimeout(() => { delete b.dataset.confirm; b.textContent = "Reset all to defaults"; }, 4000); return; }
+  delete b.dataset.confirm; b.textContent = "Reset all to defaults";
+  if (!ST.reset()) return flash("This browser did not save the change (storage blocked or full). Nothing was changed.", false);
+  applied(); draft = ST.get(); render(); flash("All settings are back to the defaults. Your SHSO scores were kept.");
+};
+$("#export").onclick = () => {
+  const blob = new Blob([JSON.stringify(ST.exportObject(), null, 2)], {type: "application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `ggm-settings-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  flash("Exported your settings and SHSO scores.");
+};
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+  if (file.size > 1e6) return flash("That file is too large to be a GGM settings file.", false);
+  const r = ST.importText(await file.text()); fyList();
+  if (!r.ok) return flash("Not imported: " + r.errors.map(esc).join(" "), false);
+  applied(); draft = ST.get(); render();
+  flash(`Imported ${esc(file.name)}: ${ST.changedFields().length} setting(s) differ from default, ${r.scores} SHSO score(s) loaded.` +
+    (r.ignored.length ? ` Ignored ${r.ignored.length} unknown or out-of-range value(s): ${esc(r.ignored.slice(0, 6).join(", "))}${r.ignored.length > 6 ? "…" : ""}.` : ""));
+};
+
+/* ── fiscal years: completed / open (GGM.attention) ─────────────────── */
+function fyList() {
+  if (!rawData) return;
+  const fys = [...new Set(JSON.parse(rawData).grants.map(g => String(g.fiscal_year || "")).filter(x => /^\d{4}$/.test(x)))].sort();
+  const closed = GGM.attention.state().closedFY;
+  $("#fyList").innerHTML = fys.map(fy => `<label class="f" style="grid-template-columns:1fr auto;cursor:pointer"><span>FY${fy} <span class="muted">· Oct ${+fy - 1} – Sep ${fy}</span></span>
+    <span><input type="checkbox" class="sw" data-fy="${fy}" ${closed.includes(fy) ? "checked" : ""}> <span class="unit">${closed.includes(fy) ? "completed" : "open"}</span></span></label>`).join("");
+}
+$("#fyList").addEventListener("change", e => {
+  const fy = e.target.dataset.fy; if (!fy) return;
+  if (!GGM.attention.setClosed(fy, e.target.checked)) flash("This browser did not save the change (storage blocked or full).", false);
+  else { applied(); flash(`FY${fy} is now ${e.target.checked ? "completed: its items are set aside in Needs attention" : "open again"}.`); }
+  fyList(); status();
+});
+
+/* ── preview: saved vs draft on the current dataset ─────────────────── */
+let pvTimer = null;
+function schedulePreview() { clearTimeout(pvTimer); pvTimer = setTimeout(preview, 250); }
+function summarize(S) {
+  const d = R.apply(JSON.parse(rawData), S), c = d.compliance, out = {};
+  const tierOf = x => R.lateTier(x.days, S);
+  out.late = c.late.length;
+  for (const t of ["WARNING", "ESCALATION", "OVERDUE"]) out[t] = c.late.filter(x => tierOf(x) === t).length;
+  out.sent_back = c.sent_back.length; out.waiting = c.waiting_shso.length;
+  out.insurance = c.insurance.length; out.expired = c.insurance.filter(x => x.tier === "expired").length;
+  out.dues = Object.fromEntries([...d.invoices, ...d.qtrs].map(x => [x.guid || x.number, x.due]));
+  return out;
+}
+function preview() {
+  if (!rawData) return;
+  if (ST.validate(draft).length) { $("#preview").innerHTML = `<p class="muted">Fix the highlighted values to see the effect.</p>`; return; }
+  const a = summarize(saved), b = summarize(draft);
+  const moved = Object.keys(b.dues).filter(k => a.dues[k] !== b.dues[k]).length;
+  const row = (label, k) => { const d = b[k] - a[k];
+    return `<tr><td>${label}</td><td class="n">${a[k]}</td><td class="n ${d > 0 ? "up" : d < 0 ? "down" : ""}">${b[k]}${d ? ` (${d > 0 ? "+" : ""}${d})` : ""}</td></tr>`; };
+  $("#preview").innerHTML = `<table><thead><tr><th>Needs attention</th><th class="n">Saved</th><th class="n">With edits</th></tr></thead><tbody>
+    ${row("Late, not submitted", "late")}${row("&nbsp;&nbsp;Warning", "WARNING")}${row("&nbsp;&nbsp;Escalation", "ESCALATION")}${row("&nbsp;&nbsp;Overdue", "OVERDUE")}
+    ${row("Sent back to grantee", "sent_back")}${row("Waiting on SHSO", "waiting")}${row("Insurance listed", "insurance")}${row("&nbsp;&nbsp;already expired", "expired")}
+    </tbody></table>
+    <p class="sub" style="margin:10px 0 0">${moved ? `<b>${moved}</b> invoice / quarterly report due date(s) move.` : "No due date moves."}
+    Signal 0–5 and Grantee Scores update in the Grant Directory when you save.</p>`;
+}
+
+/* ── how it works, in words, from the draft ─────────────────────────── */
+function how() {
+  const S = draft, ok = !ST.validate(S).length, s = S.score, g = S.signal, t = R.insTiers(S);
+  if (!ok) { $("#how").innerHTML = `<h2>How it works</h2><p class="muted">Shown once the values are valid.</p>`; return; }
+  const th = n => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
+  $("#how").innerHTML = `<h2>How it works</h2><p class="sub">With the values on this page.</p>
+  <p><b>Due dates.</b> A monthly invoice is due on the ${th(S.due.day)} of the following month; a quarterly report on the ${th(S.due.day)} of the month after the quarter.
+  Nothing is due before the agreement is executed; periods that ended earlier are due ${S.due.catchUpDays} days after execution.
+  During an amendment nothing falls due; anything that would have is due on the first ${th(S.due.day)} after it is executed.
+  A document sent back for changes is due ${S.due.resubmitDays} day(s) later.
+  Late up to ${S.due.warningDays} days is <b>Warning</b>, up to ${S.due.escalationDays} days <b>Escalation</b>, then <b>Overdue</b>.</p>
+  <p><b>Signal 0–5.</b> Score = ${g.qtrWeight}% × share of due quarterly reports missing + ${g.invWeight}% × share of due invoices missing (0–100),
+  +${g.repeatQtrMisses > 1 ? g.repeatPenalty + " if " + g.repeatQtrMisses + " or more quarterly reports are missing" : g.repeatPenalty + " if any quarterly report is missing"}.
+  Nothing missing → Signal 0. Otherwise ≤${g.cut1} → 1, ≤${g.cut2} → 2, ≤${g.cut3} → 3, ≤${g.cut4} → 4, above → 5.</p>
+  <p><b>Grantee Score (0–100).</b> Financial utilization ${s.wFin}%, invoices ${s.wInv}%, quarterly reports ${s.wQtr}%, consistency ${s.wConsist}%,
+  completion ${s.wComplete}%, your SHSO score ${s.wShso}% (shared out across the others when not entered).
+  Spending ≥${s.util1}% of budget earns full utilization credit, ≥${s.util2}% 80%, ≥${s.util3}% 50%, less 20%.
+  Tier 1 from ${s.tier1}, Tier 2 from ${s.tier2}, Tier 3 from ${s.tier3}, below that Tier 4.</p>
+  <p><b>Performance report (1–10).</b> Invoices ${S.report.wInv}%, quarterly reports ${S.report.wQtr}%, financial ${S.report.wFin}%.
+  Current year ${S.report.recentWeight}% against the year before; SHSO score ${S.report.shsoWeight}% when entered.</p>
+  <p><b>What is counted.</b> Denied applications are ${S.scope.includeDenied ? "<b>included</b>" : "left out of every view, total and score"}.
+  Required quarterly reports: QTR1–QTR4${S.scope.finalReport ? " and the final report QTR5 (due like QTR4)" : " (the final report QTR5 is not required)"}.</p>
+  <p><b>Insurance.</b> Listed from ${t[3]} days before expiry, with notices at ${t.join(", ")} days, and whenever expired.
+  Organizations that checked "insurance through VLCT" in GEARS are never listed.</p>`;
+}
+
+/* ── load ──────────────────────────────────────────────────────────── */
+(async () => {
+  render();
+  try {
+    const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
+    rawData = await (await fetch("../api/" + man.current, {cache: "no-store"})).text();
+    preview(); fyList();
+  } catch (err) { $("#preview").innerHTML = `<p class="muted">Data could not be loaded (${esc(err.message)}). Settings still save.</p>`; }
+})();
+addEventListener("storage", e => { if (e.key === ST.KEY) { saved = ST.get(); draft = ST.get(); render(); } });
+window.ggm = {show: () => { saved = ST.get(); status(); }};
+</script>
+</body>
+</html>

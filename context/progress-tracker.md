@@ -2,6 +2,173 @@
 
 ---
 
+## 2026-12-04: review board, fixes, one-script run, run log (uncommitted)
+
+- **Operator fixes:** tooltip fixed at 340 px at every position (flips at window edges, larger text);
+  Funding map scrolls the selected organization's card into view and its tooltips render apostrophes;
+  Blocked invoices page handles Ext invoices and links grants through GEARS only.
+- **Review board** (two independent external reviews, code-only snapshot, no data, PII checked absent):
+  36 findings, 27 fixed, 4 need operator decisions, 5 deferred — `v3/docs/REVIEW-2026-12-04.md`.
+  Live impact found: Berlin Sep invoice hidden in the Directory (joined grant link), 6 unsigned
+  applications labelled as amendments, Spending-by-month missing Ext. Money block: claimed is never an
+  invented 0, federal share only, known invoice subtotal kept, -1 Financial Report rows joined.
+- **D-31/D-32/D-33 built:** `py master_scrape_v3.py` with no options is the whole on-demand job; every
+  run writes `v3/data/runs/<id>.json` + `runs.log` (git-ignored); insurance: all organizations monthly,
+  near-expiry daily; every unlinked report re-checked each run; cycle status written before the build;
+  pending documents hold the manifest; publishing reserves its file atomically.
+- **Golden rule cleanup:** AI-tool names removed from REVIEW-2026-12-01, this tracker, HANDOFF and
+  DECISIONS; run log records no git, tool or session identifier.
+- Verified: pytest 182 (incl. Python ↔ browser parity via Node), dashboard check 65/65, live parity
+  exact, run `run-20261204T065644Z` (13 pulled, 53 changes, 1 relinked, 5 orgs, published).
+- **Later 2026-12-04:** blocked documents: 135 of 166 last tried 2026-11-08 (5-per-run cap); cap removed
+  (D-34). Run `run-20261204T172649Z` retried 41 -- all still blocked -- then failed when the GEARS browser
+  closed (28 min in); nothing published; its progress was lost because the update run saved only at the
+  end -> now saves every 25 documents and on exit. Dashboard server: `serve.bat` starts `serve.py`
+  (http.server + `Cache-Control: no-cache`, 127.0.0.1 only) so browsers never keep an old page.
+- **Run `run-20261204T212137Z` (16:21–17:01 EST, ok):** first try 16:19 failed on a slow SHSO Financial
+  Report (timed out twice); the retry succeeded. Pulled 138, 38 changes, published
+  `ggm_data_2026-12-04_170113.json`. GEARS unblocked 81 of 158 blocked invoices (AOT TRCC 28, VDH 33,
+  Milton 11, RCPS 9); 57 retried still blocked; 77 invoices + 8 DMV LU grants remain blocked (60 are FY2025).
+  Needs attention: waiting on SHSO 3 -> 0 (VDH Ext invoices paid), money review 26 -> 25 (MU0459-1 readable).
+- **Run `run-20261204T232102Z` (18:21 EST, ok):** one-off retry of the 22 blocked documents not tried today
+  (retry wait lowered to 1 day for this run only, from a wrapper; script unchanged). 17 now read (4 DMV FY2026
+  LU grants, 13 FY2026 invoices). Still blocked: 64 invoices + 4 DMV FY2025 LU grants, all tested 2026-12-04;
+  64 of 68 are FY2025. List: `v3/docs/GEARS-MODSUM-ERROR-PENDING-2026-12-04.csv` (latest + 2026-11-03 error IDs).
+- **Navigation + filter (operator 2026-12-04):** Grants & invoices has ‹ Prev / Next › ("n of N") in the
+  grant header and ←/→ (↑/↓) keys, walking the filtered list (`grantList`/`stepGrant`, quality.html).
+  Organizations has ONE program filter for the whole section (table + invoice grid + QTR grid; `st.orgProg`,
+  `st.heatProg` removed) -- replaces the 2026-12-02 "grids keep their own filter". Dashboard check 66/66
+  (new nav check; Milton blocked check moved to FY2025), pytest 182.
+- **D-34 frequency fixed:** blocked documents retried on EVERY run (`BLOCKED_RETRY_DAYS = 0`); the weekly
+  wait kept TRCC-INV-Jun-2026-VDH-00230 (cleared during the day) showing blocked. Test added (pytest 183).
+  Run `run-20261205T004956Z` (19:49 EST, ok): 68 retried, 4 cleared, published `ggm_data_2026-12-04_201239.json`.
+  **Blocked now = FY2025 only:** 60 invoices = every invoice of 5 grants (Milton GR1924, RCPS/Stafford GR1902,
+  VDH MU0428, MU0429, MU0430; all Payment Processed, claimed from the Financial Report) + 4 DMV LU agreements
+  (LU0234/35/36/38). FY2026: 0 blocked. CSV refreshed (64 rows, all tested this evening).
+- **Open for JC:** D-36 verification notice; decisions R12 (due date source),
+  F-15 (Grantee Score), default fiscal year, Signal clean bonus; `--links` re-read for D-30 file names.
+
+## 2026-12-02 (afternoon): nothing guessed — grant money, report-to-grant links, agreement files (uncommitted)
+
+Operator rules: never invent figures; link reports to grants only through GEARS; match is its own
+amount and KPI (used across all organizations to meet the federal requirement).
+- **Grant money** (`grant_money`, `grants[].money`): award, match committed, total project (agreement
+  fields), **claimed = federal share on the grant's submitted invoices**, match provided (EE Cash+In-kind,
+  EDUC/TRCC Hard+Soft), match required; Financial Report kept as a cross-check with flags. Found: the
+  SHSO Financial Report doubles some funding lines (GR2030: 402 line under NH26402-122 and -123, each at
+  2x → $240,214 vs $120,327.87 claimed; same on GR2000, GR2014, GR2022-1). EE `MatchAmt` is the required
+  25 %, not match provided. Agreement fields consistent on 146 grants; Bennington GR1992 flagged.
+- **Views**: Overview Summary (Claimed, Match provided tiles), Grants (match committed / provided / total
+  project, ⚠ review), Organizations (Match provided), Money flow (amendment = "source not in GEARS", G-02);
+  Directory financial panel (Claimed, Match committed/provided, Total project, Needs review box, monthly
+  from invoices), Word report uses the same figures. Needs attention: new lists **Parent unknown** (32)
+  and **Money review** (31).
+- **Report-to-grant links**: no number-based fallback and no elimination (pipeline, `GGM.rules`,
+  Overview); a grant resolves by every number it has had. Cycle re-reads candidate grants' side panels
+  when a new report has no link; `--link-parents` one-time pass (30 reports, 32 grant pages, read-only).
+- **Agreement files (G-11)**: GR "Grant Agreement" (+ "Grant Amendment"), MU "MOU" (+ "MOU Amendment"),
+  LU internal; never the first file. Old-rule links (no file name) not published until `--links`.
+- Also fixed: G-03 (FAIN commas), G-04 (QTR5 off hides existing QTR5), G-08 (no invented due date),
+  Ext invoices get candidate grants.
+- Verified: pytest 168, parity exact (7 lists + every due date), dashboard check 65/65 (Summary now
+  8 tiles), browser check of GR2030 in Overview and Directory.
+- Organizations grids: a period with no linked report but an unlinked one for the same program-org-FY
+  shows "?" (exists, not linked yet), not "missing" (GR2005 Jul/Aug/Sep + QTR4; 32 cells). Regression
+  from removing the Overview's number guess, caught by JC the same day.
+- **Needs JC / GEARS login**: `py master_scrape_v3.py --link-parents` then `--links` (both read-only).
+  Still open: G-05 (solved by linking), G-12, P4/P5/P10, G-07, G-13, G-15, P6, P9, P3, P2.
+
+## 2026-12-02: review fixes G-06, G-09, G-10, P1, G-01 + Organizations program filter (uncommitted)
+
+- **G-06** Directory spending now includes **Monthly Extra** (`getFinancialSummary`, directory.html); the
+  monthly table shows an EXT column when a grant has one. LU0242: $15,203 → $15,965.38 (= Total Monthly).
+- **G-09/G-10** Enforcement: "Reports" counts each invoice once (352 for FY2026, was one per Supervisors
+  row); numbers parsed with `$`/`,` stripped.
+- **P1** `publish_dataset`: each run writes its own `ggm_data_<date>_<HHMMSS>.json`; manifest moves only on
+  success; rotation (newest 5) never deletes the manifest's file. Two new tests.
+- **G-01** tooltips: `safeTip()` (overview.html, quality.html) escapes everything, then restores `<br>`/`<b>`.
+- **Organizations · FY** table has its own program filter (All/EDUC/EE/DRE/TRCC, `st.orgProg`); the
+  Invoice/QTR timeliness grids keep their own filter and are not affected by it.
+- Housekeeping (approved by JC): deleted `api/ggm_data_2026-11-08/09/11/30.json` and
+  `data/doc_store.before-person-scrub-2026-11-11.json` (held staff names); removed a grantee's personal
+  email/phone from `SCRAPER-AUDIT-2026-08-25.md` (v3/docs and the test_v2 coming-next copy; still in git history).
+- Operator: Scoring Sheet link works now.
+- Verified: pytest 158 pass, dashboard check 65/65 (0 JS errors), browser spot check of each fix on the
+  2026-12-02 dataset.
+- **G-14** fixed: an empty landing-page parse no longer wipes stored links (`run_links` and the cycle's
+  `_fetch_once`); test `test_run_links_keeps_prior_links_when_parse_is_empty`. pytest 159.
+- **Found (not fixed, waiting on JC):** 27 QTR5 + 1 QTR4 reports have no parent grant. Cause: the cycle
+  reads a NEW child document but never re-reads its parent grant's side panel (e.g. Hardwick GR2013 side
+  panel read 2026-11-08, its QTR5 created 2026-11-24). Effect: Organizations QTR grid shows "no report /
+  late" for 28 grants whose final report exists; pipeline elimination hides it in Needs attention.
+  Proposed: when a new invoice/QTR appears, re-read the side panel of its candidate parent grant(s).
+- Operator rule 2026-12-02: never invent figures; unclear data is flagged and brought to JC.
+
+## 2026-11-30: per-person Settings in the v3 dashboard (uncommitted)
+
+New **Settings** section (sidebar → You). Each person's values live only in their browser
+(`localStorage` key `ggm_settings_v1`, only the values changed from default); export / import a
+`.json` (settings + SHSO scores), reset per section or all. Adjustable: due day (7th), catch-up after
+execution (30 d), resubmit after send-back (1 d), Warning/Escalation (7/14 d); Signal weights 60/40,
+repeat-miss penalty, cut-offs 10/30/55/80; Grantee Score six weights, utilization steps, legacy split,
+tiers; Word-report weights 40/30/30, current-year 60%, SHSO 15%; insurance notices 7/15/30/45;
+budget colours 92/50; rows per page. Live "What changes" preview and a generated "How it works".
+Header shows "Custom settings · N"; PDF and Word exports carry the settings stamp.
+Code: `v3/views/settings.js` (defaults, validation, storage, and `GGM.rules.apply`, a JS port of
+`build_compliance()` that recomputes every due date and the Needs-attention lists in the browser),
+`v3/views/settings.html`, wiring in `index.html`, `directory.html`, `overview.html`, `quality.html`,
+`v2adapter.js` (grant history for the amendment freeze). Contract note in `v3/docs/DATASET-CONTRACT.md`.
+Verified: defaults reproduce the pipeline's due dates and compliance lists exactly (2026-11-09 and -11
+datasets); all 182 default Grantee Scores and all 659 Signals unchanged; dashboard check 55/55 (new
+settings flow test). External review: 8 findings, all fixed (Directory now uses the shared due rule incl.
+open amendments; verified storage writes; strict import; integers only; strict dates; cross-tab reopen).
+Not adjustable on purpose: the refresh schedule (server-side) and the legacy-grant Signal rule.
+
+**VLCT insurance exemption (same day).** Operator rule: an organization that checked "insurance through
+the Vermont League of Cities & Towns" in GEARS gets no insurance notices; that box is the whole test
+(town/city/county/sheriff status alone does not exempt). Pipeline reads the `Yes_VLCT` checkbox
+(`parse_insurance` → `insurance.vlct`), `build_compliance()` and `GGM.rules.apply` skip VLCT orgs,
+Organizations shows "✓ VLCT". One-time catch-up re-read all 40 orgs: 17 VLCT, 23 not. Insurance list
+26 → 19 policies (St. Johnsbury off via VLCT; Windham renewed). Tests 151 pass, dashboard 55/55, parity exact.
+Note: Department of Public Safety and Hartford Community Restorative Justice Center also have the box checked.
+
+**Round 3 (same day).** Pipeline: VLCT-insured and denied-only organizations are no longer re-read
+(`org_needs_no_refresh`); denied documents are never in the weekly blocked retry. Dashboard: denied
+applications are excluded everywhere by default (Settings → What is counted → Include denied, off);
+the final report QTR5 is required by default (operator, superseding INV-5; Settings can turn it off);
+documents with no GEARS parent link take the grant their number names (fixes Rutland Jul–Sep 2026);
+FAIN award is the last-resort approved budget (fixes DMV utilization, its agreements are GEARS-blocked);
+Word report counts per grant and sums (fixes DMV "100%" hiding LU0243 Sep), names the grant on each
+missing item. Sub-form links (Agreement, Project Details, Indirect Costs, Scoring Sheet) open the
+landing page with a tooltip (GEARS only allows the landing page to be linked). Organizations →
+Invoice timeliness is per grant: ✓ submitted, yellow ? = submitted late / sent back (hover for why),
+◷ not due, ! late by tier. Enforcement: Organization / Grant switch, EE / DRE filter, click a row for
+months + YTD + trend. Tests 153, dashboard 58/58, parity exact (denied included).
+
+**Round 4 (same day).** GEARS form links: a form URL names the form, not the grant (shows the
+session's last document); live test showed landing page → form in the same tab selects the right
+grant, and the agreement PDF (GetFile) is directly addressable. Pipeline `parse_form_links` records
+per-grant links (`grants[].links`, read on every grant fetch; `--links` read all 171 once).
+Directory: Grant Agreement → the PDF; Project Details / Indirect Costs / Scoring Sheet open the
+landing page then the form in one `ggm_gears` tab. Needs attention: required documents never created
+in GEARS are now late (pipeline + JS, parity exact; unlinked documents matched by elimination when
+several grants share program-org-FY), each item has `key` + `fy`; Acknowledge / Disregard (reason
+required to disregard) with undo; fiscal years can be marked completed (Settings card and chips in
+Needs attention) and their items move to "FY closed"; all per browser, in export/import. Ext (extra)
+invoices: shown in the Directory grid, the timeliness grid and the Word report, never counted as
+missing. Timeliness grid ~40% smaller, ? dot pinned top-right. Directory keyboard shortcuts (↑↓ Enter
+←→ Esc / ?). INV-5 rewritten in context/architecture.md. Tests 156, dashboard 62/62, parity exact.
+**Round 5 (2026-12-01).** Project-title fallback (agreement GrantTitle; fixes "—" on 86 EE/DRE grants),
+QTR timeliness by quarter grid, smaller ? dot, Funding map (views/vt_geo.js from public Census data,
+scripts/build_vt_geo.py), link labels per v2 (DRE/EE). External review + verification documented in
+v3/docs/REVIEW-2026-12-01.md (G-01..G-15; confirmed on data: G-06 Monthly Extra left out of Directory
+spending on 6 grants, G-09 Enforcement "Reports" overcount, G-10 comma numbers). Scoring Sheet live check
+and `--links` re-run wait for a GEARS login. Tests 156, dashboard 65/65.
+2026-12-02: yellow dot 3 px; timed `--cycle`: 389 s, ok, 10 pulled, 490 events, published
+ggm_data_2026-12-02.json, parity exact. HANDOFF.md written at the repo root for the next session.
+Open from the external full review: P1 publish boundary, P3/P2 test_v2, P4/P5/P10 partial publishes,
+P6/P7/P8 award/due consistency in Overview; a grantee's personal email in SCRAPER-AUDIT-2026-08-25.md.
+
 ## 2026-11-11: overnight deep audit of v3 (uncommitted)
 
 Report: `v3/docs/AUDIT-2026-11-11.md`. Script run offline (`--stages g`, `c`, `2`), 149 tests

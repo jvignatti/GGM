@@ -53,12 +53,27 @@
       detail_blocked: g.detail_blocked || null, number_history: g.number_history || [],
       // Agreement Executed date (ISO) from the pipeline's cycle block; null until executed. Drives the
       // Directory's due-date rule (nothing is due before execution).
-      executed: (g.cycle || {}).executed || null};
+      executed: (g.cycle || {}).executed || null,
+      // GEARS links read from the landing page (pipeline parse_form_links): the agreement PDF is
+      // directly addressable; the forms are opened through the landing page (directory.html gearsLink).
+      "Grant Agreement URL": (g.links || {}).agreement_pdf || (g.links || {}).agreement || "",
+      // signed amendment file(s) by name (GR "Grant Amendment", MU "MOU Amendment"); the latest is linked
+      "Amendment PDF URL": (((g.links || {}).amendment_pdfs || []).slice(-1)[0] || {}).url || "",
+      "Agreement Type": g.agreement_type || "",
+      "Project Details URL": (g.links || {}).project_details || "",
+      "Indirect Costs Form URL": (g.links || {}).indirect_costs || "",
+      "Scoring Sheet URL": (g.links || {}).scoring_sheet || "",
+      // Status History, for the amendment freeze in the shared due rule (views/settings.js)
+      history: g.history || []};
     for (const [k, src] of Object.entries(APV)) r[k] = money(f[src]);
     // Award: the agreement's cumulative total on its latest version, so amendments count.
     // lblApvTotal (EDUC/TRCC only) is the fallback; EE has no lblApvTotal.
-    const cum = cash(f.AllFundsTotalCumulative), apv = cash(f.lblApvTotal);
-    r["Apv Total"] = cum > 0 ? money(cum) : apv > 0 ? money(apv) : "";
+    // Award, spent and match come from the pipeline's grant money block (master_scrape_v3.grant_money):
+    // one rule for every view, every figure traceable to the grant's own GEARS records.
+    const mo = g.money || {};
+    r.money = mo;
+    r["Apv Total"] = mo.award != null ? money(mo.award) : "";
+    r["Award Source"] = mo.award_source || "";
     r["Apv Total Original"] = money(Array.isArray(f.AllFundsTotalCumulative) ? f.AllFundsTotalCumulative[0] : f.AllFundsTotalCumulative);
     r["Amendment"] = norm(last(f["Amendment#"]));
     return r;
@@ -67,7 +82,7 @@
   function indirectRow(g) {
     const f = g.fields || {};
     if (!("IndirectCostRateCharged" in f) && !("TotIndirectCosts" in f)) return null;
-    return {"Grant Number": norm(g.number), "Grant Type": g.program, "Indirect Costs URL": g.url,
+    return {"Grant Number": norm(g.number), "Grant Type": g.program, "Indirect Costs URL": (g.links || {}).indirect_costs || g.url, "Landing Page URL": g.url,
       "Approved ICR Rate": norm(last(f.IndirectRate ?? f.IndirectCostRate ?? "")),
       "ICR Charged on Grant": norm(last(f.IndirectCostRateCharged ?? "")),
       "Sum Indirect Cost Base": money(f.SumIndirectCostBaseCategories),
@@ -76,15 +91,17 @@
       "EE DD Indirect": money(f.TotIndirectCostsDD), "EE Equip Indirect": money(f.TotIndirectCostsEquip)};
   }
 
-  // Grant numbers change on signature and amendment. Every number a grant has had,
-  // and its suffix-free form, resolves to its current number.
+  // Grant numbers change on signature and amendment. Every number a grant has had, and its form without
+  // the amendment suffix ("-GR1997-1" -> "-GR1997"), resolves to its current number. Only a suffix after
+  // the agreement code is an amendment: "-00047" on an unsigned application is its sequence (review F-07).
+  // A repeated GEARS field arrives as "A | A | A": the first value is the link (D-27).
   function parentResolver(grants) {
     const map = {};
-    const key = s => norm(s).replace(/-\d+$/, "");
+    const key = s => norm(String(s || "").split("|")[0]).replace(/(-(?:GR|LU|MU)\d+)-\d+$/i, "$1");
     for (const g of grants) for (const n of [g.number, ...(g.number_history || [])]) {
       map[norm(n)] = norm(g.number); map[key(n)] ??= norm(g.number);
     }
-    return p => map[norm(p)] || map[key(p)] || norm(p);
+    return p => { const first = norm(String(p || "").split("|")[0]); return map[first] || map[key(first)] || first; };
   }
 
   function totalBucket(b) {
@@ -119,7 +136,7 @@
     const L = d.legacy || {}, flag = r => ({...r, legacy: true});
     const out = {
       generated: d.generated,
-      grants: [...d.grants.map(grantRow), ...(L.grants || []).map(flag)],
+      grants: [...d.grants.map(g => grantRow(g)), ...(L.grants || []).map(flag)],
       invoices: [...d.invoices.map(i => invoiceRow(i, parent)), ...(L.invoices || []).map(flag)],
       qtrs: [...d.qtrs.map(q => qtrRow(q, parent)), ...(L.qtrs || []).map(flag)],
       financial: [...d.financial, ...(L.financial || []).map(flag)],

@@ -18,7 +18,7 @@ scraping of the portal's own report grids. This file implements:
            v3/docs/DATASET-CONTRACT.md) from the document and org
            stores, the cycle reports, the annual reports, the legacy
            FY19-FY24 file and the change log, and publishes
-           v3/api/ggm_data_<date>.json + a gated manifest.json. 100%
+           v3/api/ggm_data_<date>_<time>.json + a gated manifest.json. 100%
            offline -- no browser, no CDP, no network, no login.
 
   Forced-API modes (2026-10-31, API-SPEC-2026-10-28.md):
@@ -340,7 +340,8 @@ async def wait_for_grid_change(
     while time.monotonic() < deadline:
         cur_count = await get_row_count(page)
         cur_text = await get_first_row_text(page)
-        if cur_count != prev_count or (cur_text and cur_text != prev_text):
+        # -1 = the count could not be read (grid detached mid-redraw): not a change (review F-08)
+        if (cur_count >= 0 and cur_count != prev_count) or (cur_text and cur_text != prev_text):
             return
         await asyncio.sleep(0.25)
     raise TimeoutError(
@@ -499,10 +500,12 @@ def write_csv(name: str, rows: list[dict]) -> Path:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUTPUT_DIR / f"{name}.csv"
     headers = list(rows[0].keys()) if rows else []
-    with out_path.open("w", newline="", encoding="utf-8") as f:
+    tmp = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")   # atomic: no half-written report (F-17)
+    with tmp.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=headers)
         writer.writeheader()
         writer.writerows(rows)
+    os.replace(tmp, out_path)
     return out_path
 
 
@@ -713,7 +716,7 @@ async def wait_for_register_page_change(
     while time.monotonic() < deadline:
         cur_count = await get_register_row_count(page)
         cur_key = await get_register_first_row_key(page)
-        if cur_count != prev_count or (cur_key and cur_key != prev_key):
+        if (cur_count >= 0 and cur_count != prev_count) or (cur_key and cur_key != prev_key):   # F-08
             return
         await asyncio.sleep(0.25)
     raise TimeoutError(
@@ -1032,8 +1035,9 @@ def parse_status_history(html: str) -> dict:
 def count_attachments(html: str) -> dict:
     """{"doc", "count"} -- data rows only. Names and links are never read."""
     soup = BeautifulSoup(html, "html.parser")
-    count = sum(1 for table in soup.find_all("table")
-                for tr in table.select("tbody tr") if tr.find("td"))
+    # an empty table shows one "No records" row spanning every column: not an attachment (F-17)
+    count = sum(1 for table in soup.find_all("table") for tr in table.select("tbody tr")
+                if tr.find("td") and not (len(tr.find_all("td")) == 1 and tr.find("td").get("colspan")))
     return {"doc": _doc_number(soup), "count": count}
 
 
@@ -1053,17 +1057,24 @@ def _alias_value(soup: BeautifulSoup, alias: str) -> str:
     return (el.get("data-igx-saved") or el.get("value") or "").strip()
 
 
+def _alias_checked(soup: BeautifulSoup, alias: str) -> Optional[bool]:
+    """A checkbox's state from the page HTML (the `checked` attribute); None when the field is absent."""
+    el = soup.find(attrs={"data-igx-alias": alias})
+    return None if el is None else el.has_attr("checked")
+
+
 def parse_insurance(html: str) -> dict:
-    """{"year", "policies": [{"type","amount","effective","expires"}]}. Only the
-    fields named in INSURANCE_POLICIES are read; the Insurance / WCWaiver upload
-    inputs are never touched."""
+    """{"year", "vlct", "policies": [{"type","amount","effective","expires"}]}. Only the
+    fields named in INSURANCE_POLICIES and the Yes_VLCT box are read; the Insurance /
+    WCWaiver upload inputs are never touched. `vlct` = the organization checked "insurance
+    through the Vermont League of Cities & Towns" (None when the page has no such box)."""
     soup = BeautifulSoup(html, "html.parser")
     policies = []
     for ptype, (amount, effective, expires) in INSURANCE_POLICIES.items():
         policies.append({"type": ptype, "amount": _alias_value(soup, amount),
                          "effective": _alias_value(soup, effective),
                          "expires": _alias_value(soup, expires)})
-    return {"year": _alias_value(soup, "Year"), "policies": policies}
+    return {"year": _alias_value(soup, "Year"), "vlct": _alias_checked(soup, "Yes_VLCT"), "policies": policies}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1132,11 +1143,61 @@ INSURANCE_URL = (BASE_URL + "/DocumentFramework/OrganizationDetails?omnGUID=d5ce
 GEARS_ERROR_PATH = "/ErrorHandler"
 # live markup: <strong>Error ID: </strong><span id="errID">d1d88a96-…</span>
 ERROR_ID_RE = re.compile(r"Error ID:(?:\s|<[^>]*>)*([0-9a-fA-F-]{36})")
-BLOCKED_RETRY_DAYS = 7      # retry detail-blocked documents weekly, not every cycle
-BLOCKED_RETRY_PER_CYCLE = 5
+BLOCKED_RETRY_DAYS = 0      # D-34 (2026-12-04): every blocked document is retried on every run -- a weekly wait
+                            # showed documents GEARS had already cleared as blocked for up to 7 days
+BLOCKED_RETRY_PER_CYCLE = None   # D-34 (2026-12-04): every blocked document due this week, no cap
+
+
+# -- Run log (D-32) ----------------------------------------------------------
+# Every run leaves a record in v3/data/runs/ (git-ignored with the rest of data/): who ran it, when, what it
+# read in GEARS, what it changed and what it published. No git, tool or session identifier is recorded.
+RUNS_DIR = OUTPUT_DIR / "runs"
+RUN: dict = {}
+
+
+def start_run(mode: str) -> dict:
+    now = datetime.now(timezone.utc)
+    RUN.clear()
+    RUN.update({"id": "run-" + now.strftime("%Y%m%dT%H%M%SZ"), "mode": mode, "started": now.isoformat(),
+                "operator": os.environ.get("USERNAME") or os.environ.get("USER") or "", "pages": {}})
+    return RUN
+
+
+def count_page(kind: str) -> None:
+    if RUN.get("id"):
+        pages = RUN.setdefault("pages", {})
+        pages[kind] = pages.get(kind, 0) + 1
+
+
+def _page_kind(url: str) -> str:
+    u = url.lower()
+    if "organization" in u:
+        return "organization"
+    if any(x in u for x in ("documentform", "documentstatushistory", "documentmodificationsummary",
+                            "documentattachments")):
+        return "document detail"
+    if "documentframework" in u:
+        return "landing page"
+    return "other"
+
+
+def finish_run(result: dict) -> Optional[Path]:
+    """Write the run record (also after a failure). Returns its path."""
+    if not RUN.get("id"):
+        return None
+    RUN.update({"ended": datetime.now(timezone.utc).isoformat(), **result})
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    path = RUNS_DIR / f"{RUN['id']}.json"
+    path.write_text(json.dumps(RUN, indent=2, default=str), encoding="utf-8")
+    with (RUNS_DIR / "runs.log").open("a", encoding="utf-8") as f:
+        f.write(f"{RUN['started']}  {RUN['id']}  {RUN['mode']:<12} {RUN.get('state', ''):<16} "
+                f"pages={sum(RUN['pages'].values())} pulled={RUN.get('pulled', '')} "
+                f"published={RUN.get('published_file', '') or '-'}  operator={RUN['operator']}\n")
+    return path
 
 
 async def _open(page: Page, url: str) -> str:
+    count_page(_page_kind(url))
     await page.goto(url, timeout=PAGE_TIMEOUT)
     await asyncio.sleep(DOC_SETTLE)
     _ensure_logged_in(page)
@@ -1172,6 +1233,65 @@ def parse_side_panel(html: str) -> dict:
     return out
 
 
+# A grant's form pages (Project Details, Indirect Costs, Scoring Sheet, the agreement) have URLs that
+# name the FORM, not the grant: GEARS shows whichever document the session last opened (vendor
+# defect, see memory "GEARS URL addressability"). They are kept so the dashboard can open the
+# grant's landing page first and the form after it. The signed agreement PDF (IGXUtility/GetFile)
+# IS addressable on its own. Labels differ by program (e.g. "Indirect Costs DRE", "MOU TRCC Grant
+# Agreement"); live-checked on EDUC, EE, DRE and TRCC landing pages 2026-11-30.
+# Sidebar labels per program, as v2's grants_full_scrape.py SIDEBAR_LABELS: EE and DRE name the
+# project narrative differently, and DRE suffixes its forms with "DRE".
+FORM_LINK_RULES = {
+    "project_details": re.compile(r"^(Project Details|Applicant Narrative\s*[:-]\s*Local Problem Identification( DRE)?)$", re.I),
+    "indirect_costs": re.compile(r"^Indirect Costs\b", re.I),
+    "scoring_sheet": re.compile(r"^Scoring Sheet(\s*-\s*DRE)?$", re.I),
+}
+
+
+def parse_form_links(html: str, number: str) -> dict:
+    soup = BeautifulSoup(html, "html.parser")
+    anchors = [(" ".join(a.get_text(" ").split()), a.get("href", "")) for a in soup.find_all("a", href=True)]
+    absolute = lambda h: h if h.startswith("http") else BASE_URL + h
+    out: dict = {}
+    # The signed agreement files, by agreement type (operator 2026-12-02), matched by name only -- never
+    # "the first file": GR -> "Grant Agreement" (+ "Grant Amendment"), MU -> "MOU" (+ "MOU Amendment").
+    # LU agreements are internal: GEARS holds no agreement document for them, and none is looked for.
+    files = [(t, h) for t, h in anchors if "GetFile" in h]
+    kind = (AGREEMENT_TYPE_RE.search(number) or [None, None])[1]
+    out["agreement_expected"] = kind in ("GR", "MU")
+    amend = lambda t: re.search(r"amend", t, re.I)
+    if kind == "GR":
+        base = [(t, h) for t, h in files if re.search(r"grant\s*agreement", t, re.I) and not amend(t)]
+        amends = [(t, h) for t, h in files if re.search(r"grant\s*amendment", t, re.I)]   # D-30, review R09
+    elif kind == "MU":
+        base = [(t, h) for t, h in files if re.search(r"\bmou\b", t, re.I) and not amend(t)]
+        amends = [(t, h) for t, h in files if re.search(r"\bmou\b", t, re.I) and amend(t)]
+    else:
+        base, amends = [], []
+    if base:
+        out["agreement_pdf"], out["agreement_pdf_name"] = absolute(base[0][1]), base[0][0]
+    if amends:
+        out["amendment_pdfs"] = [{"name": t, "url": absolute(h)} for t, h in amends]
+    forms = [(t, h) for t, h in anchors if "DocumentFramework/DocumentForm?" in h]
+    for key, rule in FORM_LINK_RULES.items():
+        hit = next((h for t, h in forms if rule.search(t)), None)
+        if hit:
+            out[key] = absolute(hit)
+    # the agreement form: MOU wording for LU/MU agreements, the plain one for GR; never "Signatures"
+    mou = bool(re.search(r"-(LU|MU)\d+", number))
+    cands = [(t, h) for t, h in forms if re.search(r"Grant Agreement\b", t, re.I) and "signature" not in t.lower()
+             and (("mou" in t.lower()) == mou)]
+    cands.sort(key=lambda th: (th[0].lower() != "grant agreement", "equipment" in th[0].lower(), len(th[0])))
+    if cands:
+        out["agreement"] = absolute(cands[0][1])
+    return out
+
+
+def has_links(links: dict) -> bool:
+    """True when a landing-page parse found at least one link (not just flags)."""
+    return any(isinstance(v, (str, list)) and v for k, v in links.items() if not k.endswith("_name"))
+
+
 async def _landing(page: Page, number: str, url: str) -> str:
     html = await _open(page, url)
     if classify_kind(number) == "grant" and hasattr(page, "wait_for_selector"):
@@ -1190,6 +1310,9 @@ async def _fetch_once(page: Page, number: str, url: str, parts: set[str]) -> Opt
                  "pulled_at": datetime.now(timezone.utc).isoformat()}
     if classify_kind(number) == "grant":
         doc["children"] = parse_side_panel(landing)
+        links = parse_form_links(landing, number)
+        if has_links(links):   # G-14: an empty parse (side panel not rendered) must not wipe stored links
+            doc["links"] = links
     reads = []
     if "full" in parts:
         reads += [("modsum", parse_mod_summary), ("attachments", count_attachments)]
@@ -1262,7 +1385,7 @@ DONE_STATES = {
     "invoice": {"Payment Processed"},
     "qtr": {"Progress Report Complete"},
 }
-FETCHED_PARTS = ("fields", "blocks", "attachments", "history", "children")
+FETCHED_PARTS = ("fields", "blocks", "attachments", "history", "children", "links")
 
 
 def guid_from_url(url: str) -> str:
@@ -1306,6 +1429,9 @@ def upsert_doc(store: dict, guid: str, kind: str, number: str, status: str,
     if fetched:
         for part in FETCHED_PARTS:
             if part in fetched:
+                # an empty side panel (rendered late) must not wipe the invoice/QTR links stored before (R03)
+                if part == "children" and not any((fetched[part] or {}).values()) and any((rec.get(part) or {}).values()):
+                    continue
                 rec[part] = fetched[part]
         if "fields" in fetched:
             rec["has_full"] = True
@@ -1527,7 +1653,7 @@ URL_KEYS = {"AOT RequisitionClaimsInvoices 2025": "Invoice Number",
             "AOT MonitoringReporting 2025": "Report Number"}
 RUN_DAYS = range(0, 5)            # Monday..Friday
 RUN_START, RUN_END = (7, 0), (17, 0)
-INSURANCE_REFRESH_DAYS = 7
+INSURANCE_ALL_DAYS = 30      # D-33: every organization re-read once a month
 
 
 def in_run_window(now: datetime) -> bool:
@@ -1537,8 +1663,11 @@ def in_run_window(now: datetime) -> bool:
 def write_cycle_status(**fields) -> dict:
     status = {}
     if CYCLE_STATUS.exists():
-        with CYCLE_STATUS.open("r", encoding="utf-8") as f:
-            status = json.load(f)
+        try:
+            with CYCLE_STATUS.open("r", encoding="utf-8") as f:
+                status = json.load(f)
+        except ValueError:   # an empty or corrupt status file is replaced, not fatal (review F-11)
+            status = {}
     status.update(fields)
     # Also mirrored into the published API folder: the dashboard shows "updated
     # at" and stale / session-expired notices even when a quiet cycle publishes
@@ -1576,6 +1705,7 @@ async def _scrape_with_retry(page: Page, guid: str, name: str) -> list[dict]:
     """GEARS is sometimes slow to render a report (the SHSO Financial Report has
     taken ~24 s against a 25 s wait). Retry once; a session loss or a changed
     report (SessionExpired / ValueError) is never retried."""
+    count_page("report")
     try:
         return await scrape_report(page, guid, name)
     except (SessionExpired, ValueError):
@@ -1619,7 +1749,10 @@ def plan_pulls(status_rows: list[dict], changed_ids: set[str], renamed: dict[str
             print(f"[Cycle] WARNING: {exc} -- reading {num} in full")
             parts = {"full", "history"}
         if prior is not None:
-            mark_following(prior, kind, status)
+            try:
+                mark_following(prior, kind, status)
+            except ValueError as exc:   # a status GEARS added: logged, the run goes on (review F-11)
+                print(f"[Cycle] WARNING: {exc}")
             if not parts:
                 upsert_doc(store, guid, kind, num, status, None)
         if parts:
@@ -1655,20 +1788,68 @@ async def _resolve_urls(page: Page, work: list[dict]) -> None:
             w["url"] = urls.get(w["id"], "")
 
 
+def org_needs_no_refresh(rec: dict, statuses: list[str]) -> bool:
+    """Operator 2026-11-30: an organization insured through VLCT, or one whose every
+    application was denied, is not re-read. A new, non-denied application makes a
+    denied-only organization eligible again on its own (its register statuses change)."""
+    if (rec.get("insurance") or {}).get("vlct"):
+        return True
+    return bool(statuses) and all(s.strip() == "Application Denied" for s in statuses)
+
+
 async def _refresh_orgs(page: Page, register: list[dict], orgs: dict, now: datetime) -> int:
     fetched = 0
+    statuses: dict[str, list[str]] = {}
     for r in register:
         g = r.get("Org GUID", "").strip().lower()
+        if g:
+            statuses.setdefault(g, []).append(r.get("Status", ""))
         if g and g not in orgs:
-            orgs[g] = await fetch_org(page, g)
+            orgs[g] = await fetch_org(page, g)   # every organization is read once
             fetched += 1
-    if orgs:
-        oldest = min(orgs, key=lambda g: orgs[g].get("checked_at", ""))
-        checked = orgs[oldest].get("checked_at", "")
-        if not checked or (now.astimezone(timezone.utc) - datetime.fromisoformat(checked)).days >= INSURANCE_REFRESH_DAYS:
-            orgs[oldest] = await fetch_org(page, oldest)
-            fetched += 1
+    eligible = [g for g in orgs if not org_needs_no_refresh(orgs[g], statuses.get(g, []))]
+    # one-time catch-up: organizations read before the VLCT box was captured (2026-11-30)
+    for g in [g for g in eligible if "vlct" not in (orgs[g].get("insurance") or {})]:
+        orgs[g] = await fetch_org(page, g)
+        fetched += 1
+    for g in orgs_due(orgs, statuses, now):
+        orgs[g] = await fetch_org(page, g)
+        fetched += 1
     return fetched
+
+
+def _checked_at(rec: dict) -> Optional[datetime]:
+    try:
+        t = datetime.fromisoformat(rec.get("checked_at", ""))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def orgs_due(orgs: dict, statuses: dict, now: datetime) -> list[str]:
+    """D-33: an organization with a policy expiring within the notice window (45 days) or expired is re-read
+    once a day; every organization is re-read once a month. Denied-only organizations are not re-read
+    (operator 2026-11-30); VLCT organizations get the monthly check only (they receive no notices)."""
+    now_utc, today, window = now.astimezone(timezone.utc), now.astimezone().date(), max(INSURANCE_TIERS)
+    due = []
+    for g, rec in orgs.items():
+        st = statuses.get(g, [])
+        if st and all(x.strip() == "Application Denied" for x in st):
+            continue
+        checked = _checked_at(rec)
+        if checked is None or (now_utc - checked).days >= INSURANCE_ALL_DAYS:
+            due.append(g)
+            continue
+        if (rec.get("insurance") or {}).get("vlct"):
+            continue
+        near = False
+        for pol in (rec.get("insurance") or {}).get("policies", []):
+            exp = parse_portal_date(pol.get("expires", ""))
+            if exp and (exp - today).days <= window:
+                near = True
+        if near and checked.astimezone().date() != today:
+            due.append(g)
+    return due
 
 
 async def run_cycle(page: Page, now: datetime) -> dict:
@@ -1695,30 +1876,49 @@ async def run_cycle(page: Page, now: datetime) -> dict:
         if work:
             await _resolve_urls(page, work)
         pending, pulled = [], 0
-        for w in work:
-            doc = await fetch_document(page, w["id"], w["url"], set(w["parts"])) if w["url"] else None
-            if doc is None:
-                pending.append({k: w[k] for k in ("id", "kind", "parts")})
-                continue
-            upsert_doc(store, w["guid"] or guid_from_url(w["url"]), w["kind"], w["id"], w["status"], doc)
-            pulled += 1
+        try:
+            for n, w in enumerate(work, 1):
+                doc = await fetch_document(page, w["id"], w["url"], set(w["parts"])) if w["url"] else None
+                if doc is None:
+                    pending.append({k: w[k] for k in ("id", "kind", "parts")})
+                    continue
+                upsert_doc(store, w["guid"] or guid_from_url(w["url"]), w["kind"], w["id"], w["status"], doc)
+                pulled += 1
+                if n % DEEP_SAVE_EVERY == 0:   # keep progress if the browser or session goes away mid-run
+                    save_store(DOC_STORE, store)
+        finally:
+            save_store(DOC_STORE, store)
+        # every report GEARS links to no grant yet, new or old: re-read its candidate grants' side panels
+        # (D-27; review R11 -- an orphan is re-checked on every run until GEARS links it)
+        orphans = unlinked_reports(store)
+        relinked = (await refresh_parent_panels(page, store, orphans))["linked"] if orphans else 0
         org_fetches = await _refresh_orgs(page, reports["grant_register"], orgs, now)
         save_store(DOC_STORE, store)
         save_store(ORG_STORE, orgs)
-
-        if events or pulled or org_fetches:
-            run_stage_g({"cycle": True})
+        # snapshots and the change log first, so the published dataset carries this run's changes (F-12)
         _write_snapshots(reports)
         append_events(events)
-        state = "ok" if (events or pulled) else "quiet"
-        return write_cycle_status(state=state, last_success=stamp, pulled=pulled, pending=pending,
-                                  events=len(events), message="")
+        state = "ok" if (events or pulled or relinked) else "quiet"
+        # the status the dataset embeds is this run's (R02); a run with documents still pending does not
+        # advance the dashboard -- they are retried next run (R02 / P5)
+        status = write_cycle_status(state=state, last_success=stamp, pulled=pulled, pending=pending,
+                                    events=len(events), message="", run_id=RUN.get("id", ""))
+        if RUN.get("id"):
+            RUN.update({"state": state, "pulled": pulled, "pending": [x["id"] for x in pending],
+                        "events": len(events), "relinked": relinked, "org_fetches": org_fetches,
+                        "orphans_checked": len(orphans)})
+        if events or pulled or org_fetches or relinked:
+            res = run_stage_g({"cycle": True, "no_pending": not pending})
+            if RUN.get("id"):
+                RUN.update({"published_file": res.get("file") if res.get("published") else "",
+                            "built_file": res.get("file"), "failed_stages": res.get("failed_stages", [])})
+        return status
     except SessionExpired as exc:
-        return write_cycle_status(state="session_expired", message=f"{exc} -- log in again")
+        return write_cycle_status(state="session_expired", message=f"{exc} -- log in again", run_id=RUN.get("id", ""))
     except Exception as exc:
         if "IGXLogin" in (getattr(page, "url", "") or ""):
-            return write_cycle_status(state="session_expired", message="redirected to login -- log in again")
-        write_cycle_status(state="failed", message=f"{type(exc).__name__}: {exc}")
+            return write_cycle_status(state="session_expired", message="redirected to login -- log in again", run_id=RUN.get("id", ""))
+        write_cycle_status(state="failed", message=f"{type(exc).__name__}: {exc}", run_id=RUN.get("id", ""))
         raise
 
 
@@ -1738,6 +1938,109 @@ AOT_COLUMNS = {   # report -> (number column, kind)
     "AOT RequisitionClaimsInvoices 2025": ("Invoice Number", "invoice"),
     "AOT MonitoringReporting 2025": ("Report Number", "qtr"),
 }
+
+
+async def run_links(page: Page) -> dict:
+    """Read only each grant's landing page to record its form links (read-only, ~3 s a grant).
+    Re-reads every grant, so a change to the link rules reaches all of them."""
+    await check_session(page)
+    store = load_store(DOC_STORE)
+    todo = [r for r in store.values() if r.get("kind") == "grant" and r.get("url")
+            and r.get("status", "").strip() != "Application Denied"]
+    print(f"[Links] {len(todo)} grant landing page(s) to read")
+    done, empty = 0, []
+    for i, rec in enumerate(todo, 1):
+        try:
+            html = await _landing(page, rec["number"], rec["url"])
+            links = parse_form_links(html, rec["number"])
+            if not has_links(links):   # G-14: page not fully rendered -- keep what was recorded before
+                empty.append(rec["number"])
+                print(f"[Links] {rec['number']}: no links found -- kept the stored ones")
+                continue
+            rec["links"] = links
+            done += 1
+        except Exception as exc:   # one slow page must not stop the pass
+            print(f"[Links] {rec['number']}: {type(exc).__name__} -- skipped")
+        if i % 25 == 0:
+            save_store(DOC_STORE, store)
+    save_store(DOC_STORE, store)
+    print(f"[Links] recorded {done} of {len(todo)}; {len(empty)} page(s) showed no links (stored links kept)")
+    return run_stage_g({"links": True})
+
+
+# ── Parent links (operator 2026-12-02) ────────────────────────────────────────
+# A report's grant comes only from GEARS: the grant's side panel, or the report's own grant-number
+# field (QTR5 has none). A grant's side panel is read when the grant is read, so a report created
+# later (e.g. a final report) is missing from it until the panel is read again. These re-read the
+# side panel of each grant the report could belong to (same program-org-FY; TRCC files EDUC-INV);
+# what GEARS shows there is the link. Read-only, ~3 s a grant.
+
+def unlinked_reports(store: dict) -> list[str]:
+    """Invoice/QTR numbers in the store with no grant link from GEARS."""
+    in_panels = {document_key(c["number"]) for r in store.values() if r.get("kind") == "grant"
+                 for lst in (r.get("children") or {}).values() for c in lst}
+    out = []
+    for r in store.values():
+        if r.get("kind") not in ("invoice", "qtr") or r.get("status", "").strip() == "Application Denied":
+            continue
+        num = document_key(r.get("number", ""))
+        f = r.get("fields") or {}
+        if num and num not in in_panels and not _text(f.get("GrantNumber") or f.get("lblGrantNumber")).strip():
+            out.append(num)
+    return out
+
+
+def parent_candidates(store: dict, number: str) -> list[dict]:
+    k = _doc_grant_key(number)
+    if not k:
+        return []
+    keys = [k] + ([("TRCC",) + k[1:]] if k[0] == "EDUC" else [])
+    out = []
+    for r in store.values():
+        p = r.get("number", "").split("-")
+        if r.get("kind") == "grant" and r.get("url") and len(p) >= 3 and _grant_key(p[0], p[2], p[1]) in keys \
+                and r.get("status", "").strip() != "Application Denied":
+            out.append(r)
+    return out
+
+
+async def refresh_parent_panels(page: Page, store: dict, numbers: list[str]) -> dict:
+    """Re-read the side panel of every candidate grant of these reports. Returns
+    {"read": grants read, "linked": reports now linked, "still_unlinked": [...]}."""
+    grants = {}
+    for n in numbers:
+        for g in parent_candidates(store, n):
+            grants[g["guid"]] = g
+    for g in grants.values():
+        try:
+            html = await _landing(page, g["number"], g["url"])
+        except Exception as exc:   # one slow page must not stop the rest
+            print(f"[Parents] {g['number']}: {type(exc).__name__} -- skipped")
+            continue
+        panel = parse_side_panel(html)
+        if any(panel.values()):   # an unrendered panel parses empty: keep what was stored
+            g["children"] = panel
+            g["children_pulled_at"] = datetime.now(timezone.utc).isoformat()
+        links = parse_form_links(html, g["number"])
+        if has_links(links):
+            g["links"] = links
+    still = set(unlinked_reports(store))
+    left = [n for n in numbers if n in still]
+    print(f"[Parents] read {len(grants)} grant side panel(s); {len(numbers) - len(left)} of {len(numbers)} "
+          f"report(s) now linked; {len(left)} still without a parent in GEARS")
+    return {"read": len(grants), "linked": len(numbers) - len(left), "still_unlinked": left}
+
+
+async def run_link_parents(page: Page) -> dict:
+    """One-time pass: link every report that has no parent in GEARS yet (read-only)."""
+    await check_session(page)
+    store = load_store(DOC_STORE)
+    todo = unlinked_reports(store)
+    print(f"[Parents] {len(todo)} report(s) without a parent link")
+    result = await refresh_parent_panels(page, store, todo) if todo else {"read": 0, "linked": 0, "still_unlinked": []}
+    save_store(DOC_STORE, store)
+    run_stage_g({"link_parents": True})
+    return result
 
 
 async def run_annual_reports(page: Page) -> list[str]:
@@ -1772,7 +2075,7 @@ def _blocked_retry_due(rec: dict, now: datetime) -> bool:
 def deep_todo(docs: list[dict], store: dict, now: Optional[datetime] = None) -> list[dict]:
     """Documents still to read: never fully read, or read before their status
     moved (a resumed pass must not keep yesterday's state). A detail-blocked
-    document with its history and an unchanged status waits a week."""
+    document with its history and an unchanged status waits BLOCKED_RETRY_DAYS (0: retried every run)."""
     now = now or datetime.now(timezone.utc)
 
     def stale(d):
@@ -1788,9 +2091,10 @@ def deep_todo(docs: list[dict], store: dict, now: Optional[datetime] = None) -> 
 
 
 def blocked_due(store: dict, now: datetime, limit: int = BLOCKED_RETRY_PER_CYCLE) -> list[dict]:
-    """The cycle's weekly retry of detail-blocked documents, oldest first."""
+    """The run's retry of detail-blocked documents (every run, D-34), oldest first."""
     due = [(r["detail_blocked"].get("at", ""), g, r) for g, r in store.items()
-           if r.get("detail_blocked") and _blocked_retry_due(r, now)]
+           if r.get("detail_blocked") and _blocked_retry_due(r, now)
+           and r.get("status", "").strip() != "Application Denied"]   # denied: never retried (operator 2026-11-30)
     return [{"id": r.get("number", ""), "kind": r.get("kind", ""), "status": r.get("status", ""),
              "parts": ["full", "history"], "guid": g, "url": r.get("url", "")}
             for _, g, r in sorted(due, key=lambda t: t[0])[:limit]]
@@ -1837,7 +2141,9 @@ async def run_deep(page: Page, limit: Optional[int] = None) -> dict:
         await run_annual_reports(page)
 
     complete = attempted == len(todo) and not failed
-    run_stage_g({"deep": True})
+    # a --limit trial or a pass with failed documents is not a complete base: its dataset is written for
+    # inspection but never becomes current (review F-04 / P4)
+    run_stage_g({"deep": complete and limit is None})
     if complete:
         _write_snapshots(reports)
         write_cycle_status(state="ok", last_success=stamp, last_attempt=stamp, pulled=attempted,
@@ -1995,10 +2301,19 @@ def _grant_key(program: str, org_token: str, fy: str) -> tuple:
 
 def _doc_grant_key(number: str) -> Optional[tuple]:
     parts = document_key(number).split("-")
-    if len(parts) >= 5 and parts[1] == "INV" and parts[2] in MONTHS:
+    if len(parts) >= 5 and parts[1] == "INV" and (parts[2] in MONTHS or parts[2] == "Ext"):
         return _grant_key(parts[0], parts[4], parts[3])   # the year is the fiscal year (see period_end)
     if len(parts) >= 4 and parts[1].startswith("QTR"):
         return _grant_key(parts[0], parts[3], parts[2])
+    return None
+
+
+def _item_fy(number: str) -> Optional[str]:
+    """The fiscal year a compliance item belongs to, from its document or grant number."""
+    parts = document_key(number).split("-")
+    for p in parts[1:4]:
+        if p.isdigit() and len(p) == 4:
+            return p
     return None
 
 
@@ -2006,30 +2321,48 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
                      today: date) -> dict:
     """Annotates documents in place (due, awaiting_payment, held_days, cycle)
     and returns the Compliance Center lists."""
-    by_key, by_num = {}, {document_key(g["number"]): g for g in grants}
+    # every number a grant has had (signature and amendments change it) resolves to that grant
+    by_num = {}
     for g in grants:
-        parts = g["number"].split("-")
-        if len(parts) >= 3:
-            by_key[_grant_key(parts[0], parts[2], parts[1])] = g
+        for n in [*g.get("number_history", []), g["number"]]:
+            by_num[document_key(n)] = g
         g["cycle"] = cycle_times(g.get("history", []))
-    out = {"late": [], "sent_back": [], "waiting_shso": [], "delinquent": [], "insurance": []}
+    out = {"late": [], "sent_back": [], "waiting_shso": [], "delinquent": [], "insurance": [], "parent_unknown": []}
+    covered = set()   # (grant number, "Feb" | "QTR3") that have a document in GEARS, whatever its status
+    # Documents GEARS links to no grant (operator 2026-12-02: never guessed). Each is listed for review with
+    # the grants it could belong to; those grants' matching period is "needs review", not late.
+    unresolved: set = set()   # (grant number, token)
+    key_grants: dict = {}
+    for g in grants:
+        if len(g["number"].split("-")) >= 3:
+            p_ = g["number"].split("-")
+            key_grants.setdefault(_grant_key(p_[0], p_[2], p_[1]), []).append(g)
 
     def item(kind, doc, reason, since, due=None, days=None, **extra):
+        # `key` identifies the item across builds (dashboard acknowledgements); `fy` = its fiscal year
         return {"kind": kind, "guid": doc.get("guid", ""), "number": doc["number"],
                 "org": doc.get("organization", ""), "reason": reason,
                 "since": since.isoformat() if since else None,
-                "due": due.isoformat() if due else None, "days": days, **extra}
+                "due": due.isoformat() if due else None, "days": days,
+                "key": extra.pop("key", None) or f"{kind}|{doc.get('guid', '') or doc['number']}",
+                "fy": extra.pop("fy", None) or _item_fy(doc["number"]), **extra}
 
     for kind, docs, due_fn, review_ranks in (("invoice", invoices, invoice_due, range(1, 5)),
                                              ("qtr", qtrs, qtr_due, range(1, 3))):
         for d in docs:
-            # GEARS' own side-panel link first; the number-derived key is the fallback
-            grant = by_num.get(document_key((d.get("parent_grant") or "").split("|")[0])) \
-                or by_key.get(_doc_grant_key(d["number"]) or ())
-            if grant is None and d["number"].split("-")[0] == "EDUC":   # TRCC/EDU share EDUC-INV
-                key = _doc_grant_key(d["number"])
-                grant = by_key.get(("TRCC",) + key[1:]) if key else None
+            # the grant GEARS links this document to (side panel or the document's own grant number); no guess
+            grant = by_num.get(document_key((d.get("parent_grant") or "").split("|")[0]))
             history = grant.get("history", []) if grant else []
+            token = (document_key(d["number"]).split("-") + ["", ""])[1 if kind == "qtr" else 2]   # F-11
+            if grant is not None:
+                covered.add((grant["number"], token))
+            else:
+                k = _doc_grant_key(d["number"])
+                cands = (key_grants.get(k, []) + (key_grants.get(("TRCC",) + k[1:], []) if k[0] == "EDUC" else [])) if k else []
+                for c in cands:
+                    unresolved.add((c["number"], token))
+                out["parent_unknown"].append(item(kind, d, "no parent grant in GEARS", None,
+                                                  candidates=[c["number"] for c in cands]))
             close = period_end(d["number"])
             due = due_fn(close, first_execution(history), freezes_from_history(history)) if close else None
             d["due"] = due.isoformat() if due else None
@@ -2051,11 +2384,38 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
             elif rank in review_ranks:
                 out["waiting_shso"].append(item(kind, d, d["status"], since, None,
                                                 (today - since).days if since else None))
+    # Required documents never created in GEARS (no invoice for a month, no report for a quarter) are
+    # late too once their due date has passed (operator 2026-11-30). Ext invoices are optional: never.
+    for g in grants:
+        if g.get("status") == "Application Denied":
+            continue
+        history = g.get("history", [])
+        executed, freezes = first_execution(history), freezes_from_history(history)
+        parts = g["number"].split("-")
+        if executed is None or len(parts) < 3 or not parts[1].isdigit():
+            continue
+        fy = int(parts[1])
+        periods = [(m, _month_end(fy - 1 if MONTHS[m] >= 10 else fy, MONTHS[m]), invoice_due, "invoice", f"{m} invoice")
+                   for m in ("Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep")]
+        periods += [(f"QTR{q}", _month_end(fy - 1 if QUARTER_END_MONTH[q] == 12 else fy, QUARTER_END_MONTH[q]), qtr_due, "qtr",
+                     "final report (QTR5)" if q == 5 else f"QTR{q} report") for q in (1, 2, 3, 4, 5)]
+        for token, close, due_fn, kind, label in periods:
+            if (g["number"], token) in covered or (g["number"], token) in unresolved:
+                continue   # unresolved: an unlinked document may be this one -- it is listed under parent_unknown
+            due = due_fn(close, executed, freezes)
+            if due and today > due:
+                out["late"].append(item(kind, {"guid": "", "number": f"{g['number']} · {label}",
+                                               "organization": g.get("organization", "")},
+                                        "not in GEARS", None, due, (today - due).days,
+                                        key=f"missing|{g.get('guid') or g['number']}|{token}", fy=str(fy),
+                                        grant=g["number"], period=token))
     for g in grants:
         if g.get("status") == "Delinquent":
             out["delinquent"].append(item("grant", g, "Delinquent", parse_portal_date(g.get("status_date", "")),
                                           contacts=g.get("contacts", {})))
     for o in orgs:
+        if (o.get("insurance") or {}).get("vlct"):   # insured through VLCT: no policy notices (operator, 2026-11-30)
+            continue
         for p in (o.get("insurance") or {}).get("policies", []):
             expires = parse_portal_date(p.get("expires", ""))
             tier = insurance_tier(expires, today) if expires else None
@@ -2065,7 +2425,9 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
                           else f"{p['type']} expires in {days} days ({tier}-day notice)")
                 out["insurance"].append({"kind": "org", "guid": o.get("guid", ""), "number": "",
                                          "org": o.get("name", ""), "reason": reason, "tier": tier,
-                                         "since": None, "due": expires.isoformat(), "days": days})
+                                         "since": None, "due": expires.isoformat(), "days": days,
+                                         "key": f"insurance|{o.get('guid', '')}|{p['type']}|{expires.isoformat()}",
+                                         "fy": None})
     return out
 
 
@@ -2080,7 +2442,7 @@ def build_compliance(grants: list[dict], invoices: list[dict], qtrs: list[dict],
 
 API_DIR = V3_ROOT / "api"
 SCHEMA_VERSION = 2
-DATED_FILE_RE = re.compile(r"^ggm_data_(\d{4}-\d{2}-\d{2})\.json$")
+DATED_FILE_RE = re.compile(r"^ggm_data_(\d{4}-\d{2}-\d{2})(_\d{6}(-\d+)?)?\.json$")
 KEEP_DATED_FILES = 5
 CHANGES_WINDOW_DAYS = 90
 SCORE_REPORTS = {"DRE Score Sheet Report": "DRE", "EE Score Sheet Report": "EE",
@@ -2175,12 +2537,158 @@ def invoice_buckets(fields: dict) -> dict:
     buckets: dict = {}
     for name, value in fields.items():
         m_ = BUCKET_RE.match(name)
-        if not m_ or isinstance(value, list):
-            continue
+        if not m_ or isinstance(value, list) or str(value).strip() == "":
+            continue   # a blank cell is no value, not $0 (review F-06)
         number = normalise_number(value)
         if isinstance(number, float):
             buckets.setdefault(m_.group(2), {})[BUCKET_KEYS[m_.group(1)]] = number
     return buckets
+
+
+# ── Grant money (operator 2026-12-02) ─────────────────────────────────────────
+# Every figure comes from the grant's own GEARS records, never estimated:
+#   award           agreement cumulative total (latest version), else the program's approved
+#                   federal total on the agreement, else the FAIN report's funding lines
+#   match_committed the approved match on the agreement (EE lblOPDUIMatch, EDUC/TRCC lblApvMatchTotal;
+#                   DRE has no match)
+#   total_project   approved federal + match on the agreement (EE lblApvProgramTotalMatch,
+#                   EDUC/TRCC lblApvProgramTotal)
+#   claimed         federal share on the grant's SUBMITTED invoices (linked to it by GEARS)
+#   match_provided  match the grantee reported on those invoices: EE Cash + In-kind,
+#                   EDUC/TRCC Hard + Soft (= the Financial Report's match column)
+#   match_required  the match the invoices say is due (EE MatchAmt, EDUC/TRCC ReqMatch)
+# The SHSO Financial Report is a cross-check only: it double-counts some funding lines
+# (GR2030: one 402 line listed under two account codes, each at twice the real amount).
+# When the sources disagree the grant carries a flag and both figures; nothing is picked.
+MONEY_FIELDS = {   # program -> (approved federal total, approved match, total project)
+    "EE": ("lblApvProgramTotal", "lblOPDUIMatch", "lblApvProgramTotalMatch"),
+    "EDUC": ("lblApvTotal", "lblApvMatchTotal", "lblApvProgramTotal"),
+    "TRCC": ("lblApvTotal", "lblApvMatchTotal", "lblApvProgramTotal"),
+    "DRE": ("lblDREApvTotal", None, None),
+}
+MATCH_PROVIDED = {"EE": ("CashMatch", "InKindMatch"), "EDUC": ("HardMatch", "SoftMatch"),
+                  "TRCC": ("HardMatch", "SoftMatch")}
+MATCH_REQUIRED = {"EE": "MatchAmt", "EDUC": "ReqMatch", "TRCC": "ReqMatch"}
+NOT_SUBMITTED_RE = re.compile(r"in process|modifications required", re.I)
+INV_MONTHS = ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Ext"]
+MONEY_TOLERANCE = 1.00   # dollars: rounding between GEARS screens
+
+
+def amount(value) -> Optional[float]:
+    """One parser for every amount: the latest version of a field, '$1,234.50' -> 1234.5.
+    None when blank or not a number -- never 0 by guess."""
+    if isinstance(value, list):
+        value = value[-1] if value else None
+    if value is None or str(value).strip() == "":
+        return None
+    n = normalise_number(value)
+    return n if isinstance(n, float) else None
+
+
+def _bucket_current(buckets: dict, *names: str) -> Optional[float]:
+    vals = [(buckets.get(n) or {}).get("current") for n in names]
+    vals = [v for v in vals if v is not None]
+    return sum(vals) if vals else None
+
+
+def _claim(buckets: dict) -> Optional[float]:
+    """The federal share an invoice claims (D-28). Only FedShare: a total can include match, so an invoice
+    without a federal-share figure is unreadable, never estimated from its total (review R05)."""
+    return (buckets.get("FedShare") or {}).get("current")
+
+
+def _fr_duplicates(rows: list[dict]) -> list[list[str]]:
+    """Financial Report rows of one grant whose monthly figures are identical (non-zero)."""
+    seen: dict = {}
+    for r in rows:
+        sig = tuple(round(amount(r.get(f"Monthly {m}")) or 0, 2) for m in FIN_MONTHS + ["Extra"])
+        if any(sig):
+            seen.setdefault(sig, []).append(str(r.get("EA", "")).strip())
+    return [eas for eas in seen.values() if len(eas) > 1]
+
+
+def grant_money(g: dict, invoices: list[dict], fr_rows: list[dict], fain_rows: list[dict]) -> dict:
+    f, prog = g.get("fields") or {}, g.get("program", "")
+    fed_f, match_f, total_f = MONEY_FIELDS.get(prog, (None, None, None))
+    fed_field = amount(f.get(fed_f)) if fed_f else None
+    cum = amount(f.get("AllFundsTotalCumulative"))
+    fain = sum(amount(r.get(f"Amount {n}")) or 0 for r in fain_rows for n in "1234")
+    if cum and cum > 0:
+        award, award_source = cum, "agreement (cumulative total)"
+    elif fed_field and fed_field > 0:
+        award, award_source = fed_field, "agreement (approved federal total)"
+    elif fain > 0:
+        award, award_source = fain, "FAIN report"
+    else:
+        award, award_source = None, ""
+    match_committed = amount(f.get(match_f)) if match_f else None
+    total_project = amount(f.get(total_f)) if total_f else None
+
+    submitted = [i for i in invoices if not NOT_SUBMITTED_RE.search(i.get("status", ""))]
+    unreadable = [i["number"] for i in submitted if _claim(i.get("buckets") or {}) is None]
+    by_month = {m: 0.0 for m in INV_MONTHS}
+    claimed = provided = required = 0.0
+    for i in submitted:
+        b = i.get("buckets") or {}
+        c = _claim(b)
+        if c is None:
+            continue
+        claimed += c
+        mon = (document_key(i["number"]).split("-") + ["", ""])[2]
+        if mon in by_month:
+            by_month[mon] += c
+        provided += _bucket_current(b, *MATCH_PROVIDED.get(prog, ())) or 0
+        required += _bucket_current(b, MATCH_REQUIRED.get(prog, "")) or 0
+    fr_spent = sum(amount(r.get("Total Monthly")) or 0 for r in fr_rows) if fr_rows else None
+    fr_match = sum(amount(r.get("Total Monthly Match")) or 0 for r in fr_rows) if fr_rows else None
+
+    flags = []
+    if unreadable:
+        flags.append({"code": "invoices_unreadable", "text": f"{len(unreadable)} submitted invoice(s) unreadable "
+                      f"(GEARS error or no federal-share figure): the readable {len(submitted) - len(unreadable)} "
+                      f"claim ${claimed:,.2f}; the full claimed amount is not known from invoices",
+                      "numbers": unreadable, "known_invoices": round(claimed, 2)})
+    if submitted and not unreadable and fr_spent is not None and abs(claimed - fr_spent) > MONEY_TOLERANCE:
+        flags.append({"code": "fr_mismatch", "text": f"Financial Report ${fr_spent:,.2f} vs invoices ${claimed:,.2f}",
+                      "fr": round(fr_spent, 2), "invoices": round(claimed, 2)})
+    if not submitted and fr_spent:
+        flags.append({"code": "fr_without_invoices", "text": f"Financial Report shows ${fr_spent:,.2f} but no "
+                      f"submitted invoice is linked to this grant", "fr": round(fr_spent, 2)})
+    for eas in _fr_duplicates(fr_rows):
+        flags.append({"code": "fr_duplicate_rows", "text": f"Financial Report lists identical amounts under "
+                      f"{' and '.join(eas)}", "eas": eas})
+    if prog in MATCH_PROVIDED and submitted and not unreadable and fr_match is not None \
+            and abs(provided - fr_match) > MONEY_TOLERANCE:
+        flags.append({"code": "match_fr_mismatch", "text": f"Match: Financial Report ${fr_match:,.2f} vs "
+                      f"invoices ${provided:,.2f}", "fr": round(fr_match, 2), "invoices": round(provided, 2)})
+    if None not in (fed_field, match_committed, total_project) \
+            and abs(fed_field + match_committed - total_project) > MONEY_TOLERANCE:
+        flags.append({"code": "fields_inconsistent", "text": f"Agreement: federal ${fed_field:,.2f} + match "
+                      f"${match_committed:,.2f} is not the total project ${total_project:,.2f}"})
+
+    # D-26/D-28: invoices when they can all be read (none submitted = nothing claimed); the Financial Report
+    # only when GEARS blocks some of them; unknown (None) when blocked and the report has no row -- never 0
+    if not unreadable:
+        claimed_v, source, provided_v = claimed, "invoices", provided
+    elif fr_rows:
+        claimed_v, source, provided_v = fr_spent, "financial report", fr_match
+    else:
+        claimed_v, source, provided_v = None, "", None
+    from_invoices = not unreadable
+    r2 = lambda v: round(v, 2) if v is not None else None
+    return {
+        "award": r2(award), "award_source": award_source,
+        "match_committed": r2(match_committed), "total_project": r2(total_project),
+        "claimed": r2(claimed_v), "claimed_source": source,
+        "claimed_by_month": {m: round(v, 2) for m, v in by_month.items()} if from_invoices else None,
+        "match_provided": r2(provided_v) if prog in MATCH_PROVIDED else None,
+        "match_required": r2(required) if prog in MATCH_REQUIRED and from_invoices else None,
+        "invoices_submitted": len(submitted),
+        # what the readable invoices claim, kept even when some are blocked (review R07)
+        "claimed_known_invoices": round(claimed, 2), "invoices_unreadable": len(unreadable),
+        "financial_report": {"spent": r2(fr_spent), "match": r2(fr_match)} if fr_rows else None,
+        "flags": flags,
+    }
 
 
 def qtr_measures(fields: dict) -> list[dict]:
@@ -2207,6 +2715,13 @@ def _text(value) -> str:
     return " | ".join(value) if isinstance(value, list) else (value or "")
 
 
+def _last_text(value) -> str:
+    """A field repeated across a document's versions: its latest non-empty value (review F-07: a joined
+    "A | A | A" grant number was not a grant number)."""
+    vals = [str(v).strip() for v in (value if isinstance(value, list) else [value]) if str(v or "").strip()]
+    return vals[-1] if vals else ""
+
+
 def _doc_common(row: dict, rec: dict) -> dict:
     number = document_key(row.get("Application ID", ""))
     return {"number": number, "guid": rec.get("guid", ""), "program": number.split("-")[0],
@@ -2215,6 +2730,15 @@ def _doc_common(row: dict, rec: dict) -> dict:
             "history": rec.get("history", []), "attachments": rec.get("attachments"),
             "pulled_at": rec.get("full_pulled_at"), "fields": rec.get("fields", {}),
             "detail_blocked": rec.get("detail_blocked")}
+
+
+def _verified_links(links: dict) -> dict:
+    """An agreement file recorded before the by-type rule (2026-12-02) has no file name: it may be
+    'the first file on the page', so it is not published until --links re-reads the grant."""
+    out = dict(links)
+    if "agreement_pdf" in out and "agreement_pdf_name" not in out:
+        out.pop("agreement_pdf")
+    return out
 
 
 def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, cycle,
@@ -2238,14 +2762,14 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
         doc = _doc_common(row, rec)
         fields = doc["fields"]
         if kind == "invoice":
-            pg, src = parent(num, _text(fields.get("GrantNumber")))
+            pg, src = parent(num, _last_text(fields.get("GrantNumber")))
             doc.update(parent_grant=pg, parent_source=src, buckets=invoice_buckets(fields),
                        comments=_text(fields.get("Comments")),
                        submitted_by=_first_step_person(doc["history"], "Invoice Submitted"),
                        period_from=_text(fields.get("ReportFrom")), period_to=_text(fields.get("ReportTo")))
             invoices.append(doc)
         else:
-            pg, src = parent(num, _text(fields.get("lblGrantNumber") or fields.get("GrantNumber")))
+            pg, src = parent(num, _last_text(fields.get("lblGrantNumber") or fields.get("GrantNumber")))
             doc.update(parent_grant=pg, parent_source=src,
                        measures=qtr_measures(fields),
                        submitted_by=_first_step_person(doc["history"], "Progress Report Submitted"))
@@ -2267,8 +2791,25 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
             "contacts": {k: row[k] for k in CONTACT_COLUMNS if k in row},
             "history": rec.get("history", []), "attachments": rec.get("attachments"),
             "fields": rec.get("fields", {}), "pulled_at": rec.get("full_pulled_at"),
-            "detail_blocked": rec.get("detail_blocked"),
+            "detail_blocked": rec.get("detail_blocked"), "links": _verified_links(rec.get("links") or {}),
         })
+
+    # money per grant, from its own linked invoices; the Financial Report and FAIN only as cross-checks
+    financial = [normalise_financial_row(r) for r in reports.get("SHSO Financial Report", [])]
+    fain_rows = drop_report_columns("FAIN Report", reports.get("FAIN Report", []))
+    inv_by_parent: dict = {}
+    for i in invoices:
+        inv_by_parent.setdefault(document_key((i.get("parent_grant") or "").split("|")[0]), []).append(i)
+    for g in grants:
+        names = {document_key(n) for n in [g["number"], *g["number_history"]]}
+        names |= {re.sub(r"(-(?:GR|LU|MU)\d+)-\d+$", r"\1", n) for n in names}   # amendment -1 (INV-11)
+        # INV-11: the Financial Report may carry the amendment number ("...-GR1997-1") while the grant is
+        # still on its base number, or the reverse -- exact match on any number, or number + "-<n>"
+        fr = [r for r in financial if (dn := document_key(r.get("Document Name", ""))) in names
+              or any(re.fullmatch(re.escape(n) + r"-\d+", dn) for n in names)]
+        fn = [r for r in fain_rows if document_key(r.get("Application ID", "")) in names]
+        inv = [i for n in names for i in inv_by_parent.get(n, [])]
+        g["money"] = grant_money(g, inv, fr, fn)
 
     lookup = load_county_lookup()
     org_list = [{"guid": g, **o.get("org", {}), "county": county_for(o.get("org", {}), lookup),
@@ -2277,12 +2818,18 @@ def build_dataset(status_rows, register, store, orgs, reports, legacy, changes, 
     scores = [{"program": program, **row} for name, program in SCORE_REPORTS.items()
               for row in reports.get(name, [])]
     compliance = build_compliance(grants, invoices, qtrs, org_list, today or date.today())
+    # figures that disagree between GEARS sources: shown with both values, for SHSO to review
+    compliance["review"] = [
+        {"kind": "money", "guid": g["guid"], "number": g["number"], "org": g["organization"], "reason": fl["text"],
+         "code": fl["code"], "since": None, "due": None, "days": None,
+         "key": f"review|{g['guid'] or g['number']}|{fl['code']}", "fy": g.get("fiscal_year") or None}
+        for g in grants if g.get("status") != "Application Denied" for fl in g["money"]["flags"]]
     return {
         "schema": SCHEMA_VERSION, "generated": datetime.now(timezone.utc).isoformat(), "cycle": cycle,
         "grants": grants, "invoices": invoices, "qtrs": qtrs, "orgs": org_list,
-        "financial": [normalise_financial_row(r) for r in reports.get("SHSO Financial Report", [])],
+        "financial": financial,
         "supervisors": reports.get("Supervisors Report", []), "scores": scores,
-        "fain": drop_report_columns("FAIN Report", reports.get("FAIN Report", [])),
+        "fain": fain_rows,
         "legacy": legacy, "changes": changes, "compliance": compliance,
     }
 
@@ -2291,8 +2838,16 @@ def _recent_changes(now: datetime) -> list[dict]:
     if not CHANGE_LOG.exists():
         return []
     cutoff = (now - timedelta(days=CHANGES_WINDOW_DAYS)).isoformat()
+    out = []
     with CHANGE_LOG.open("r", encoding="utf-8") as f:
-        return [e for e in map(json.loads, f) if e.get("to", "") >= cutoff]
+        for line in f:   # a blank or half-written line is skipped, not fatal (review F-11)
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("to", "") >= cutoff:
+                out.append(e)
+    return out
 
 
 def scrub_sensitive(obj):
@@ -2307,13 +2862,22 @@ def scrub_sensitive(obj):
 
 
 def publish_dataset(dataset: dict, stage_results: dict) -> dict:
-    """Write the dated file atomically (always); point manifest.json at it only
-    if every stage that ran succeeded -- a stale manifest is how a failed run
-    shows. Keeps the newest KEEP_DATED_FILES dated files."""
+    """Write this run's own file atomically (always); point manifest.json at it
+    only if every stage that ran succeeded -- a stale manifest is how a failed
+    run shows. Each run gets a new file name (date + time), so a failed run can
+    never overwrite the file the manifest names (review P1). Keeps the newest
+    KEEP_DATED_FILES files plus, always, the manifest's current file."""
     dataset = scrub_sensitive(dataset)
     API_DIR.mkdir(parents=True, exist_ok=True)
-    name = f"ggm_data_{datetime.now().strftime('%Y-%m-%d')}.json"
-    tmp = API_DIR / f".{name}.tmp"
+    stem = f"ggm_data_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    name, n = f"{stem}.json", 1
+    while True:   # reserve the name atomically: two runs can never write the same file (review R08)
+        try:
+            with open(API_DIR / name, "x", encoding="utf-8"):
+                break
+        except FileExistsError:
+            name, n = f"{stem}-{n}.json", n + 1
+    tmp = API_DIR / f".{name}.{os.getpid()}.tmp"
     with tmp.open("w", encoding="utf-8") as f:
         json.dump(dataset, f, ensure_ascii=False, default=str)
     os.replace(tmp, API_DIR / name)
@@ -2321,14 +2885,20 @@ def publish_dataset(dataset: dict, stage_results: dict) -> dict:
     if not failed:
         manifest = {"current": name, "generated": dataset.get("generated"), "schema": dataset.get("schema"),
                     "records": {k: len(v) for k, v in dataset.items() if isinstance(v, list)}}
-        mtmp = API_DIR / ".manifest.json.tmp"
+        mtmp = API_DIR / f".manifest.json.{os.getpid()}.tmp"
         mtmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         os.replace(mtmp, API_DIR / "manifest.json")
     else:
         print(f"[Publish] WARNING: stage(s) {failed} failed -- manifest NOT updated")
-    dated = sorted(p for p in API_DIR.iterdir() if DATED_FILE_RE.match(p.name))
+    current = None
+    try:
+        current = json.loads((API_DIR / "manifest.json").read_text(encoding="utf-8")).get("current")
+    except (OSError, ValueError):
+        pass
+    dated = sorted((p for p in API_DIR.iterdir() if DATED_FILE_RE.match(p.name)), key=lambda p: p.stat().st_mtime)
     for old in dated[:-KEEP_DATED_FILES]:
-        old.unlink()
+        if old.name != current:
+            old.unlink()
     return {"file": name, "published": not failed, "failed_stages": failed}
 
 
@@ -2336,6 +2906,15 @@ def run_stage_g(stage_results: dict) -> dict:
     print("\n" + "=" * 70 + "\nSTAGE G -- build dataset -> publish (offline)\n" + "=" * 70)
     report_names = ([n for _, n in CYCLE_REPORTS] + [n for _, n in ANNUAL_REPORTS])
     reports = {n: read_csv_rows(OUTPUT_DIR / f"{n}.csv") for n in report_names}
+    # the core inputs must exist and hold rows, or the build would publish empty sections (review F-04 / P10)
+    stage_results = dict(stage_results)
+    for core in ("Application Status Report SHSO", "SHSO Financial Report"):
+        if not reports.get(core):
+            print(f"[Stage G] ERROR: {core}.csv is missing or empty -- this build will not become current")
+            stage_results[f"input:{core}"] = False
+    if not (OUTPUT_DIR / "grant_register.csv").exists():
+        print("[Stage G] ERROR: grant_register.csv is missing -- this build will not become current")
+        stage_results["input:grant_register"] = False
     legacy = {}
     if LEGACY_JSON.exists():
         with LEGACY_JSON.open("r", encoding="utf-8") as f:
@@ -2349,7 +2928,11 @@ def run_stage_g(stage_results: dict) -> dict:
         register=read_csv_rows(OUTPUT_DIR / "grant_register.csv"),
         store=load_store(DOC_STORE), orgs=load_store(ORG_STORE), reports=reports,
         legacy=legacy, changes=_recent_changes(datetime.now(timezone.utc)), cycle=cycle)
+    dataset["run_id"] = RUN.get("id", "")
     result = publish_dataset(dataset, stage_results)
+    if RUN.get("id"):   # inconsistencies found by this build (D-32)
+        RUN["inconsistencies"] = {k: len(v) for k, v in dataset.get("compliance", {}).items()
+                                  if k in ("parent_unknown", "review")}
     result["counts"] = {k: len(v) for k, v in dataset.items() if isinstance(v, list)}
     print(f"[Stage G] {result}")
     return result
@@ -2457,7 +3040,7 @@ def run_cycle_cli(force: bool) -> int:
         asyncio.run(main_async(job))
     except SystemExit:   # main_async exits when the CDP browser is not running
         write_cycle_status(state="session_expired", last_attempt=now.astimezone(timezone.utc).isoformat(),
-                           message="browser not running -- start it and log in")
+                           message="browser not running -- start it and log in", run_id=RUN.get("id", ""))
         return 2
     except Exception as exc:
         print(f"[Cycle] FAILED: {type(exc).__name__}: {exc}")
@@ -2480,8 +3063,36 @@ async def probe_doc(page: Page, url: str) -> None:
           f"salary-people-dropped={'HourlyRate' not in doc['fields']}")
 
 
+def _tracked(mode: str, job) -> int:
+    """Run one mode with a run record (D-32): the record is written even when the run fails."""
+    start_run(mode)
+    code, error = 1, ""
+    try:
+        r = job()
+        code = r if isinstance(r, int) else 0
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    except Exception as exc:   # recorded, then reported
+        error = f"{type(exc).__name__}: {exc}"
+        print(f"[Run] FAILED: {error}")
+    finally:
+        status = {}
+        if CYCLE_STATUS.exists():
+            try:
+                status = json.loads(CYCLE_STATUS.read_text(encoding="utf-8"))
+            except ValueError:
+                pass
+        RUN.setdefault("state", "failed" if (error or code == 1) else
+                       (status.get("state", "") if status.get("run_id") == RUN.get("id") else "done"))
+        path = finish_run({"exit_code": code, "error": error})
+        if path:
+            print(f"[Run] record: {path}")
+    return code
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    no_options = len(sys.argv) == 1
 
     parser = argparse.ArgumentParser(
         description="v3 pipeline: Stage A (ReportBuilder reports), Stage B (grant register), "
@@ -2519,17 +3130,31 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None, help="With --deep: read at most N documents (trial).")
     parser.add_argument("--annual", action="store_true",
                         help="Re-run only the Score Sheet and FAIN reports (fiscal-year review). Needs --cdp.")
+    parser.add_argument("--links", action="store_true",
+                        help="Read each grant's landing page once to record its form links (read-only). Needs the GEARS browser.")
+    parser.add_argument("--link-parents", action="store_true",
+                        help="Re-read the side panel of the grants that reports without a parent link could belong to "
+                             "(read-only, one time). Needs the GEARS browser.")
     args = parser.parse_args()
 
+    # D-31: one script, run on demand. With no options it does the whole job: the first full pass when
+    # there is no base yet, otherwise the update run (every change in GEARS + every inconsistency check).
+    # Every mode leaves a run record (D-32).
+    if no_options:
+        if _read_snapshot("Application Status Report SHSO") is None:
+            sys.exit(_tracked("first run", lambda: asyncio.run(main_async(lambda page: run_deep(page, None)))))
+        sys.exit(_tracked("update", lambda: run_cycle_cli(True)))
     if args.deep:
-        asyncio.run(main_async(lambda page: run_deep(page, args.limit)))
-        return
+        sys.exit(_tracked("deep", lambda: asyncio.run(main_async(lambda page: run_deep(page, args.limit)))))
     if args.annual:
-        asyncio.run(main_async(run_annual_reports))
-        return
+        sys.exit(_tracked("annual", lambda: asyncio.run(main_async(run_annual_reports))))
+    if args.links:
+        sys.exit(_tracked("links", lambda: asyncio.run(main_async(run_links))))
+    if args.link_parents:
+        sys.exit(_tracked("link parents", lambda: asyncio.run(main_async(run_link_parents))))
 
     if args.cycle:
-        sys.exit(run_cycle_cli(args.force))
+        sys.exit(_tracked("update", lambda: run_cycle_cli(args.force)))
 
     if args.probe_doc:
         asyncio.run(main_async(lambda page: probe_doc(page, args.probe_doc)))

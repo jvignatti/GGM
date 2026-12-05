@@ -57,9 +57,10 @@ def _doc(guid, status="Payment Processed"):
 def test_deep_todo_retries_blocked_weekly(m):
     now = datetime(2026, 11, 10, tzinfo=timezone.utc)
     g = "aaaaaaaa-0000-0000-0000-000000000001"
+    # D-34 (2026-12-04): a blocked document is retried on every run, even one tried hours ago
     fresh = {"status": "Payment Processed", "has_full": False, "has_history": True,
-             "detail_blocked": {"at": (now - timedelta(days=2)).isoformat()}}
-    assert m.deep_todo([_doc(g)], {g: fresh}, now) == []
+             "detail_blocked": {"at": (now - timedelta(hours=3)).isoformat()}}
+    assert len(m.deep_todo([_doc(g)], {g: fresh}, now)) == 1
     old = {**fresh, "detail_blocked": {"at": (now - timedelta(days=8)).isoformat()}}
     assert len(m.deep_todo([_doc(g)], {g: old}, now)) == 1
     moved = {**fresh, "status": "Accounts Payable Processing"}
@@ -73,3 +74,13 @@ def test_blocked_retry_picks_oldest_due(m):
              for i, d in enumerate([9, 3, 20, 8])}
     picks = m.blocked_due(store, now, limit=2)
     assert [p["id"] for p in picks] == ["N2", "N0"]
+
+
+def test_blocked_retry_every_run(m):
+    # D-34 (2026-12-04): tried this morning, still retried this afternoon (GEARS clears documents during the day)
+    now = datetime(2026, 12, 4, 21, 0, tzinfo=timezone.utc)
+    store = {"a": {"kind": "invoice", "number": "A", "status": "Payment Processed", "url": "u",
+                   "detail_blocked": {"at": (now - timedelta(hours=14)).isoformat()}},
+             "b": {"kind": "invoice", "number": "B", "status": "Payment Processed", "url": "u",
+                   "detail_blocked": {"at": (now - timedelta(minutes=30)).isoformat()}}}
+    assert [d["id"] for d in m.blocked_due(store, now)] == ["A", "B"]

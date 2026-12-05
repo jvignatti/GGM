@@ -9,6 +9,7 @@ for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING
   taskkill /PID %%p /F >nul 2>&1
 )
 echo Serving %cd% at http://127.0.0.1:8765/  (close the server window to stop)
-start "GGM server (127.0.0.1:8765)" py -m http.server 8765 --bind 127.0.0.1
+rem serve.py = http.server plus a no-cache header, so browsers never keep an old page after an update (2026-12-04)
+start "GGM server (127.0.0.1:8765)" py serve.py
 timeout /t 2 >nul
 start "" http://127.0.0.1:8765/

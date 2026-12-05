@@ -39,6 +39,7 @@ v3/api/
 v3/data/cycle.log
 v3/data/*.log
 v3/data/audit-*/
+v3/data/runs/
 v3/scripts/_profile_user/
 .superpowers/
 # Static, non-sensitive lookup table: committed on purpose
