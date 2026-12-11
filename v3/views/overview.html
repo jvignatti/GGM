@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GGM Dashboard</title>
+<script src="../vendor/html2pdf.bundle.min.js"></script>
 <!-- GENERAL DASHBOARD PROTOTYPE (2026-11-02). Local only: served from 127.0.0.1, reads
      ../api/ggm_data_<date>.json. No request leaves this machine. Charts are plain SVG
      (no CDN) so the page works offline and under a strict CSP. -->
@@ -569,12 +570,14 @@ function mapView() {
     </div></div>`;
 }
 
-function enforceView() {
+// Supervisors Report rows grouped by organization or grant, with per-month metrics: shared by the view and the exports
+function enfModel(progFilter, byGrant) {
   const n = (r, k) => parseFloat(String(r[k] ?? "").replace(/[$,\s]/g, "")) || 0;
   const DUI = Object.keys(D.supervisors[0] || {}).filter(k => /^DUI Arrests/.test(k));
-  const prog = r => String(r["Program Name"] || "").split(" ")[0];
-  const isDRE = st.enfProg === "DRE";
-  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY) && (!st.enfProg || prog(r) === st.enfProg));
+  // GEARS names the EE program "Enforcement Equipment <FY>"
+  const prog = r => { const w = String(r["Program Name"] || "").split(" ")[0]; return w === "Enforcement" ? "EE" : w; };
+  const isDRE = progFilter === "DRE";
+  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY) && (!progFilter || prog(r) === progFilter));
   // one invoice has several Supervisors rows (one per funding line): count each invoice once
   const firstRow = new Set(), docs = new Set();
   rows.forEach(r => { const d = String(r["Document Name"] || "").trim(); if (!docs.has(d)) { docs.add(d); firstRow.add(r); } });
@@ -599,14 +602,19 @@ function enforceView() {
   const add = (x, r) => METRICS.forEach(([k, f]) => x[k] += f(r));
   const groups = {};
   rows.forEach(r => {
-    const org = (r["Agency Name"] || "").trim(), key = st.enfBy === "grant" ? grantOf(r) : org;
+    const org = (r["Agency Name"] || "").trim(), key = byGrant ? grantOf(r) : org;
     const x = groups[key] ||= {key, org, prog: new Set(), all: zero(), m: {}};
     x.prog.add(prog(r)); add(x.all, r); add(x.m[monthOf(r)] ||= zero(), r);
   });
   const lead = isDRE ? ["Evaluations", "DRE evaluations"] : ["Hours", "Hours patrolled"];
-  const second = isDRE ? ["DRE processing h", "DRE processing hours"] : ["DUI", "DUI arrests"];
   const A = Object.values(groups).sort((p, q) => q.all[lead[0]] - p.all[lead[0]] || q.all.Hours - p.all.Hours || p.key.localeCompare(q.key));
   const T = zero(); A.forEach(x => METRICS.forEach(([k]) => T[k] += x.all[k]));
+  return {isDRE, METRICS, RATIO, MONS, A, T, lead, docs};
+}
+
+function enforceView() {
+  const {isDRE, METRICS, RATIO, MONS, A, T, lead, docs} = enfModel(st.enfProg, st.enfBy === "grant");
+  const second = isDRE ? ["DRE processing h", "DRE processing hours"] : ["DUI", "DUI arrests"];
   const f = v => Math.round(v).toLocaleString();
   const fmt = (k, v) => typeof v === "string" ? v : k === "Salaries" ? kmoney(v) : f(v);
   const tile = (k, v, nn) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${nn}</div></div>`;
@@ -628,7 +636,8 @@ function enforceView() {
   const bars = key => hbars([...A].sort((p, q) => q.all[key] - p.all[key]).slice(0, 16).map(x => ({label: x.key, v: x.all[key], color: key === lead[0] ? "var(--p-EE)" : "var(--p-DRE)", tip: esc(x.org)})), {fmt: f});
   return `<h2>Enforcement activity · FY${FY}</h2><p class="sub">From the Supervisors Report: what ${st.enfProg || "EE and DRE"} grantees reported on their monthly invoices (${docs.size} reports, ${A.length} ${by === "grant" ? "grants" : "agencies"}). Click a row for its months and trend.</p>
   <div class="filters"><span class="muted">Program</span>${[["", "EE + DRE"], ["EE", "EE"], ["DRE", "DRE"]].map(([v, l]) => `<button class="tg ${st.enfProg === v ? "on" : ""}" data-ep="${v}">${l}</button>`).join("")}
-    <span class="muted" style="margin-left:14px">Show by</span>${[["org", "Organization"], ["grant", "Grant"]].map(([v, l]) => `<button class="tg ${by === v ? "on" : ""}" data-eb="${v}">${l}</button>`).join("")}</div>
+    <span class="muted" style="margin-left:14px">Show by</span>${[["org", "Organization"], ["grant", "Grant"]].map(([v, l]) => `<button class="tg ${by === v ? "on" : ""}" data-eb="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:auto">Export by month</span><button class="tg" data-ex="csv">CSV</button><button class="tg" data-ex="pdf">PDF</button></div>
   <div class="tiles">${tiles}</div>
   <div class="row2"><div class="card"><h3>${lead[1]} by ${unit}</h3>${bars(lead[0])}</div><div class="card"><h3>${second[1]} by ${unit}</h3>${bars(second[0])}</div></div>
   <div class="card"><h3>All ${by === "grant" ? "grants" : "agencies"}</h3><div class="scroll"><table><thead><tr><th>${by === "grant" ? "Grant" : "Agency"}</th><th class="num">Reports</th>${cols.map(k => `<th class="num">${k}</th>`).join("")}<th class="num">${RATIO[0]}</th><th>Trend (${lead[0].toLowerCase()})</th></tr></thead><tbody>
@@ -639,6 +648,45 @@ function enforceView() {
     </tbody></table></div></div>`;
 }
 
+// Enforcement export: every organization or grant x metric x month (+ Ext, YTD), one section per program
+// (EE and DRE report different measures, so "EE + DRE" exports both sections, never a mixed set).
+function enfExport(kind) {
+  const byGrant = st.enfBy === "grant", level = byGrant ? "Grant" : "Organization";
+  const progs = st.enfProg ? [st.enfProg] : ["EE", "DRE"];
+  const sections = progs.map(p => ({p, ...enfModel(p, byGrant)})).filter(s => s.A.length);
+  const MONS = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Ext"];
+  const lines = s => [...s.METRICS.map(([k]) => [k, o => o[k]]), s.RATIO];
+  const val = (get, o) => { if (!o) return ""; const v = get(o); return typeof v === "string" ? (v === "—" ? "" : v) : Math.round(v * 100) / 100; };
+  const name = `GGM-enforcement-FY${FY}-${st.enfProg || "EE-DRE"}-by-${level.toLowerCase()}`;
+  const save = (blob, file) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  if (kind === "csv") {
+    // a leading = + - @ makes spreadsheets run a cell as a formula: prefix text cells with '
+    const cell = v => typeof v === "number" ? String(v) : `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+    const out = [["Fiscal year", "Program", level, "Organization", "Metric", ...MONS, "YTD"]];
+    sections.forEach(s => {
+      s.A.forEach(x => lines(s).forEach(([k, get]) => out.push([FY, s.p, x.key, x.org, k, ...MONS.map(m => val(get, x.m[m])), val(get, x.all)])));
+      lines(s).forEach(([k, get]) => k !== s.RATIO[0] && out.push([FY, s.p, "All", "", k, ...MONS.map(m => s.A.reduce((t, x) => t + (x.m[m] ? +get(x.m[m]) : 0), 0) || ""), val(get, s.T)]));
+    });
+    return save(new Blob(["﻿" + out.map(r => r.map(cell).join(",")).join("\r\n")], {type: "text/csv"}), name + ".csv");
+  }
+  const fmt = (k, v) => v === "" ? "–" : k === "Salaries" ? "$" + Math.round(v).toLocaleString() : typeof v === "number" ? Math.round(v).toLocaleString() : v;
+  const table = (s, x) => { const ms = MONS.filter(m => x.m[m]);
+    return `<table><thead><tr><th>Metric</th>${ms.map(m => `<th>${m}</th>`).join("")}<th>YTD</th></tr></thead><tbody>${lines(s).map(([k, get]) =>
+      `<tr><td>${esc(k)}</td>${ms.map(m => `<td>${esc(fmt(k, val(get, x.m[m])))}</td>`).join("")}<td><b>${esc(fmt(k, val(get, x.all)))}</b></td></tr>`).join("")}</tbody></table>`; };
+  const el = document.createElement("div");
+  el.innerHTML = `<style>.ep{font:10px system-ui,sans-serif;color:#000;background:#fff;padding:4px}.ep h1{font-size:15px;margin:0 0 2px}.ep h2{font-size:13px;margin:14px 0 4px;border-bottom:1px solid #999}
+    .ep h3{font-size:11px;margin:10px 0 2px}.ep .s{color:#555;margin:0 0 6px}.ep table{border-collapse:collapse;width:100%;margin-bottom:4px}.ep th,.ep td{border:1px solid #ccc;padding:2px 4px;text-align:right}
+    .ep th:first-child,.ep td:first-child{text-align:left}.ep th{background:#eee}.ep .b{page-break-inside:avoid}</style>
+    <div class="ep"><h1>Enforcement activity · FY${esc(FY)} · ${esc(st.enfProg || "EE and DRE")} · by ${level.toLowerCase()}</h1>
+    <p class="s">From the GEARS Supervisors Report (monthly invoices). Generated ${esc(new Date().toLocaleString())}.</p>
+    ${sections.map(s => `<h2>${esc(s.p)} · ${s.A.length} ${byGrant ? "grants" : "organizations"} · ${s.docs.size} reports</h2>
+      <div class="b"><h3>All ${byGrant ? "grants" : "organizations"} (year to date)</h3>${table(s, {all: s.T, m: Object.fromEntries(MONS.map(m => {
+        const o = Object.fromEntries(s.METRICS.map(([k]) => [k, s.A.reduce((t, x) => t + (x.m[m] ? x.m[m][k] : 0), 0)])); return [m, s.A.some(x => x.m[m]) ? o : null]; }).filter(([, o]) => o))})}</div>
+      ${s.A.map(x => `<div class="b"><h3>${esc(x.key)}${byGrant ? ` · ${esc(x.org)}` : ""}</h3>${table(s, x)}</div>`).join("")}`).join("")}</div>`;
+  html2pdf().set({margin: 8, filename: name + ".pdf", html2canvas: {scale: 2, backgroundColor: "#ffffff"},
+    jsPDF: {unit: "mm", format: "letter", orientation: "landscape"}, pagebreak: {mode: ["css"], avoid: ".b"}}).from(el).save();
+}
+
 /* ═══ shell ═════════════════════════════════════════════════════════ */
 function render() {
   $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === view ? "on" : ""}" data-v="${k}">${v}</button>`).join("");
@@ -647,6 +695,7 @@ function render() {
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); scrollTo(0, 0); } });
 $("#fy").addEventListener("change", e => { FY = e.target.value; render(); });
 $("#main").addEventListener("click", e => {
+  const ex = e.target.closest("[data-ex]"); if (ex) { enfExport(ex.dataset.ex); return; }
   const t = e.target.closest("[data-wf],[data-op],[data-os],[data-gs],[data-eb],[data-ep],[data-eo],[data-mp],[data-mb],[data-mo]"); if (!t) return;
   if (t.dataset.mp != null) { st.mapProg = t.dataset.mp; st.mapSel = ""; }
   if (t.dataset.mb) st.mapBy = t.dataset.mb;

@@ -1,0 +1,6 @@
+data/
+api/
+*.zip
+__pycache__/
+.pytest_cache/
+!ggm/county_lookup.csv

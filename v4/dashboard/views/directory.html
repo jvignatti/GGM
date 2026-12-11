@@ -1,0 +1,3371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SHSO Grant Directory</title>
+<!-- No runtime call leaves the origin, so a strict Content-Security-Policy works. -->
+<link href="../vendor/fonts.css" rel="stylesheet">
+<script src="../vendor/html2pdf.bundle.min.js"></script>
+<script src="../vendor/docx.min.js"></script>
+<script src="./v2adapter.js"></script>
+<script src="./settings.js"></script>
+<style>
+/* ── DESIGN SYSTEM — Government/Public Service─────────────
+   Colors: Government palette #0F172A + #0369A1 + #F8FAFC
+   Typography: Lexend (headings) + Source Sans 3 (body)
+   Style: Financial Dashboard + Data-Dense hybrid
+   Accessibility: WCAG AAA target
+────────────────────────────────────────────────────────────────────────── */
+:root {
+  --primary:        #0F172A;
+  --primary-fg:     #FFFFFF;
+  --secondary:      #334155;
+  --secondary-fg:   #FFFFFF;
+  --accent:         #0369A1;
+  --accent-fg:      #FFFFFF;
+  --accent-light:   #E0F2FE;
+  --accent-hover:   #0284C7;
+  --bg:             #F8FAFC;
+  --surface:        #FFFFFF;
+  --surface2:       #F1F5F9;
+  --surface3:       #E8ECF1;
+  --border:         #E2E8F0;
+  --border-strong:  #CBD5E1;
+  --text:           #020617;
+  --text-secondary: #475569;
+  --text-muted:     #64748B;
+  --text-faint:     #94A3B8;
+  --green:          #16A34A;
+  --green-bg:       #DCFCE7;
+  --green-border:   #86EFAC;
+  --amber:          #D97706;
+  --amber-bg:       #FEF3C7;
+  --amber-border:   #FCD34D;
+  --orange:         #EA580C;
+  --orange-bg:      #FFEDD5;
+  --red:            #DC2626;
+  --red-bg:         #FEE2E2;
+  --red-border:     #FCA5A5;
+  --destructive:    #DC2626;
+  --radius:         6px;
+  --radius-lg:      10px;
+  --shadow-sm:      0 1px 2px rgba(15,23,42,0.06);
+  --shadow:         0 1px 3px rgba(15,23,42,0.1), 0 1px 2px rgba(15,23,42,0.06);
+  --shadow-md:      0 4px 6px rgba(15,23,42,0.08), 0 2px 4px rgba(15,23,42,0.04);
+  --shadow-lg:      0 10px 15px rgba(15,23,42,0.08), 0 4px 6px rgba(15,23,42,0.04);
+  --table-row:      36px;
+  --header-height:  56px;
+}
+
+/* ── DARK MODE ─────────────────────────────────────────── */
+[data-theme="dark"] {
+  --primary:        #1E293B;
+  --primary-fg:     #F1F5F9;
+  --secondary:      #334155;
+  --secondary-fg:   #E2E8F0;
+  --accent:         #38BDF8;
+  --accent-fg:      #0F172A;
+  --accent-light:   #0C4A6E;
+  --accent-hover:   #7DD3FC;
+  --bg:             #0F172A;
+  --surface:        #1E293B;
+  --surface2:       #263348;
+  --surface3:       #2D3E56;
+  --border:         #334155;
+  --border-strong:  #475569;
+  --text:           #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted:     #94A3B8;
+  --text-faint:     #64748B;
+  --green:          #4ADE80;
+  --green-bg:       #14532D;
+  --green-border:   #166534;
+  --amber:          #FCD34D;
+  --amber-bg:       #78350F;
+  --amber-border:   #92400E;
+  --orange:         #FB923C;
+  --orange-bg:      #7C2D12;
+  --red:            #F87171;
+  --red-bg:         #7F1D1D;
+  --red-border:     #991B1B;
+  --shadow-sm:      0 1px 2px rgba(0,0,0,0.3);
+  --shadow:         0 1px 3px rgba(0,0,0,0.4);
+  --shadow-md:      0 4px 6px rgba(0,0,0,0.4);
+  --shadow-lg:      0 10px 15px rgba(0,0,0,0.4);
+}
+
+/* Dark mode toggle button */
+#dark-toggle {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 16px;
+  padding: 4px 8px;
+  line-height: 1;
+  transition: border-color 0.15s, color 0.15s;
+}
+#dark-toggle:hover { border-color: var(--accent); color: var(--accent); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'Source Sans 3', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,h2,h3,h4,h5 { font-family: 'Lexend', sans-serif; }
+
+/* ─── HEADER ─────────────────────────────── */
+.header {
+  background: var(--primary);
+  padding: 0 28px;
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.header-brand { display: flex; align-items: center; gap: 12px; }
+.header-logo {
+  width: 32px; height: 32px;
+  background: var(--accent);
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Lexend', sans-serif;
+  font-size: 14px; font-weight: 700;
+  color: white;
+  flex-shrink: 0;
+}
+.header-text { display: flex; flex-direction: column; }
+.header-eyebrow {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.45);
+  line-height: 1;
+}
+.header-title {
+  font-family: 'Lexend', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.header-stats { display: flex; align-items: center; gap: 6px; }
+.stat-chip {
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 20px;
+  padding: 3px 10px;
+  display: flex; align-items: center; gap: 5px;
+}
+.stat-chip-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px; font-weight: 500;
+  color: #fff;
+}
+.stat-chip-label { font-size: 10px; color: rgba(255,255,255,0.5); }
+.header-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: rgba(255,255,255,0.3);
+  letter-spacing: 0.05em;
+}
+
+/* ─── BREADCRUMB ────────────────────────── */
+.breadcrumb {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 28px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.breadcrumb a {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+.breadcrumb a:hover { color: var(--accent-hover); text-decoration: underline; }
+.breadcrumb-sep { color: var(--border-strong); }
+.breadcrumb-current { color: var(--text-secondary); font-weight: 500; }
+.grant-nav { display:flex; align-items:center; gap:6px; margin-left:auto; }
+.grant-nav-btn { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:4px 10px; font-size:12px; font-weight:500; color:var(--text-secondary); cursor:pointer; transition:all 0.15s; }
+.grant-nav-btn:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+.grant-nav-btn:disabled { opacity:0.35; cursor:default; }
+/* keyboard shortcuts */
+#tbody tr.kb-sel td { background: var(--accent-light) !important; }
+#tbody tr.kb-sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+#kb-help { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(15,23,42,.35); z-index:200; }
+#kb-help .kb-card { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:16px 20px; box-shadow:0 10px 30px rgba(0,0,0,.2); font-size:13px; }
+#kb-help td { padding:4px 10px 4px 0; }
+kbd { font:11px 'JetBrains Mono',monospace; border:1px solid var(--border-strong); border-bottom-width:2px; border-radius:4px; padding:1px 5px; background:var(--surface2); }
+.kb-hint { margin-left:12px; font-size:11px; color:var(--text-faint); }
+.grant-nav-info { font-size:11px; color:var(--text-faint); font-family:'JetBrains Mono',monospace; }
+.print-btn { background:none; border:1px solid var(--border); border-radius:var(--radius); color:var(--text-secondary); cursor:pointer; font-size:12px; padding:5px 12px; font-weight:500; transition:all 0.15s; }
+.print-btn:hover { border-color:var(--accent); color:var(--accent); }
+
+/* ─── TOOLBAR ───────────────────────────── */
+.toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.search-wrap { position: relative; flex: 1; min-width: 220px; max-width: 360px; }
+.search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-faint); font-size: 12px; pointer-events: none; }
+.search-input {
+  width: 100%;
+  padding: 7px 10px 7px 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: 'Source Sans 3', sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  outline: none;
+  transition: all 0.15s;
+}
+.search-input:focus { border-color: var(--accent); background: var(--surface); color: var(--text); box-shadow: 0 0 0 3px rgba(3,105,161,0.15); }
+.search-input::placeholder { color: var(--text-faint); }
+.filter-group { display: flex; align-items: center; gap: 6px; }
+.filter-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+.filter-select {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: 'Source Sans 3', sans-serif;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.filter-select:focus { border-color: var(--accent); }
+.btn { padding: 7px 14px; border-radius: var(--radius); font-family: 'Source Sans 3', sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: all 0.15s; border: 1px solid transparent; }
+.btn-ghost { background: transparent; border-color: var(--border); color: var(--text-secondary); }
+.btn-ghost:hover { background: var(--surface2); border-color: var(--border-strong); color: var(--text); }
+.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent-hover); }
+.toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+/* ─── RESULTS INFO ──────────────────────── */
+.results-bar {
+  padding: 8px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.results-bar span { color: var(--accent); font-weight: 500; }
+
+/* ─── TABLE ─────────────────────────────── */
+.table-wrap { padding: 0 28px 20px; }
+.table-container {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead { background: var(--surface2); }
+thead tr { border-bottom: 2px solid var(--border); }
+th {
+  padding: 10px 14px;
+  text-align: left;
+  font-family: 'Lexend', sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s;
+}
+th:hover { color: var(--accent); }
+th.sort-asc::after { content: ' ↑'; color: var(--accent); }
+th.sort-desc::after { content: ' ↓'; color: var(--accent); }
+th.no-sort { cursor: default; }
+th.no-sort:hover { color: var(--text-muted); }
+tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.1s;
+  cursor: pointer;
+  height: var(--table-row);
+}
+tbody tr:last-child { border-bottom: none; }
+tbody tr:hover { background: var(--accent-light); }
+td { padding: 8px 14px; vertical-align: middle; }
+
+.cell-grant { display: flex; flex-direction: column; gap: 1px; }
+.grant-num { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500; color: var(--accent); white-space: nowrap; }
+.grant-short { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-faint); }
+.org-name { font-weight: 500; color: var(--text); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-title { color: var(--text-secondary); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ─── BADGES ────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-family: 'Lexend', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.badge-DRE  { background: #DBEAFE; color: #1D4ED8; border-color: #BFDBFE; }
+.badge-EE   { background: #DCFCE7; color: #15803D; border-color: #86EFAC; }
+.badge-EDUC { background: #FEF3C7; color: #B45309; border-color: #FCD34D; }
+.badge-TRCC { background: #F3E8FF; color: #7C3AED; border-color: #DDD6FE; }
+.badge-year { background: var(--surface2); color: var(--text-muted); border-color: var(--border); font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 400; border-radius: 4px; }
+.badge-legacy { background: #F1F5F9; color: #64748B; border-color: #CBD5E1; font-size: 10px; letter-spacing: 0.04em; }
+.badge-amendment { background: #FEF9C3; color: #854D0E; border-color: #FDE047; font-size: 10px; letter-spacing: 0.04em; }
+.badge-supplemental { background: #EDE9FE; color: #6D28D9; border-color: #C4B5FD; font-size: 10px; letter-spacing: 0.04em; }
+
+/* ─── FR EXPENSE DRILL-DOWN ───────────────────── */
+.fr-toggle { cursor: pointer; user-select: none; }
+.fr-toggle:hover .fr-caret, .fr-toggle:hover .fr-tag { filter: brightness(1.15); }
+.fr-caret { display: inline-block; width: 12px; color: var(--accent); font-size: 11px; font-weight: 700; }
+.fr-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 20px; background: var(--accent); color: #fff; font-family: 'Lexend', sans-serif; font-size: 9px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
+.fr-detail-cell { background: var(--surface2); padding: 0 !important; }
+.fr-drill { padding: 14px 16px; border-top: 1px dashed var(--border); }
+.fr-drill-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.fr-drill-title { font-family: 'Lexend', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.fr-chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 4px; }
+.fr-chip { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.fr-chip-lbl { font-family: 'Lexend', sans-serif; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 3px; }
+.fr-chip-val { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 500; color: var(--text); }
+.fr-sub-title { font-family: 'Lexend', sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin: 14px 0 6px; }
+.fr-cat-table { width: 100%; border-collapse: collapse; }
+.fr-cat-table th, .fr-cat-table td { padding: 5px 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; text-align: right; border-bottom: 1px solid var(--border); }
+.fr-cat-table th { font-family: 'Lexend', sans-serif; font-weight: 600; font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.fr-cat-table td.left, .fr-cat-table th.left { text-align: left; color: var(--text-secondary); }
+.fr-comments { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; font-size: 12px; line-height: 1.55; color: var(--text-secondary); white-space: pre-wrap; }
+@media (max-width: 720px) { .fr-chips { grid-template-columns: repeat(3, 1fr); } }
+
+/* ─── SIGNAL BADGES ─────────────────────── */
+.signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.signal-0 { background: #DCFCE7; color: #15803D; border-color: #86EFAC; }
+.signal-1 { background: #D1FAE5; color: #065F46; border-color: #6EE7B7; }
+.signal-2 { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
+.signal-3 { background: #FFEDD5; color: #9A3412; border-color: #FDBA74; }
+.signal-4 { background: #FEE2E2; color: #991B1B; border-color: #FCA5A5; }
+.signal-5 { background: #1C0505; color: #F87171; border-color: #7F1D1D; }
+.signal-na { background: var(--surface2); color: var(--text-faint); border-color: var(--border); }
+
+/* ─── URL BUTTONS ───────────────────────── */
+.link-row { display: flex; align-items: center; gap: 4px; }
+.lbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 12px;
+  transition: all 0.15s;
+  position: relative;
+  flex-shrink: 0;
+}
+.lbtn:hover { background: var(--accent); border-color: var(--accent); color: white; transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.lbtn.off { opacity: 0.18; pointer-events: none; }
+.lbtn[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--primary);
+  color: white;
+  font-size: 10px;
+  font-family: 'Source Sans 3', sans-serif;
+  padding: 3px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  z-index: 100;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+}
+
+/* ─── PAGINATION ────────────────────────── */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 28px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.pg-info { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); }
+.pg-btns { display: flex; gap: 3px; }
+.pg-btn {
+  min-width: 30px; height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: white;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: all 0.15s;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.pg-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
+.pg-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+.pg-btn:disabled { opacity: 0.3; cursor: default; }
+
+/* ─── DETAIL LAYOUT ─────────────────────── */
+.detail { padding: 20px 28px; display: flex; flex-direction: column; gap: 18px; }
+
+.hero-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+  box-shadow: var(--shadow);
+}
+.hero-eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--accent); font-weight: 500; margin-bottom: 4px; }
+.hero-title { font-family: 'Lexend', sans-serif; font-size: 22px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 4px; }
+.hero-org { font-size: 15px; color: var(--text-secondary); font-weight: 500; margin-bottom: 10px; }
+.hero-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.hero-links { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+.hero-link {
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 12px; font-weight: 500;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.hero-link:hover { background: var(--accent); border-color: var(--accent); color: white; }
+.hero-link.off { opacity: 0.25; pointer-events: none; }
+
+/* ─── SECTION ───────────────────────────── */
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Lexend', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.section-head::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.panel-head {
+  background: var(--surface2);
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.panel-title {
+  font-family: 'Lexend', sans-serif;
+  font-size: 11px; font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.panel-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-faint); }
+
+/* ─── CONTACTS ──────────────────────────── */
+.contacts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.contact-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.contact-role { font-family: 'Lexend', sans-serif; font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 3px; }
+.contact-name { font-family: 'Lexend', sans-serif; font-size: 14px; font-weight: 600; color: var(--text); }
+.contact-line { display: block; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-secondary); text-decoration: none; margin-top: 4px; word-break: break-all; }
+.contact-line:hover { color: var(--accent, #1f6feb); text-decoration: underline; }
+.contact-none { font-family: 'Lexend', sans-serif; font-size: 10px; color: var(--text-faint); margin-top: 4px; font-style: italic; }
+/* ─── LIFECYCLE ─────────────────────────── */
+.lc-stages { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
+.lc-row { display: grid; grid-template-columns: 1fr 210px 52px; align-items: center; gap: 10px; padding: 3px 0; }
+.lc-name { font-family: 'Lexend', sans-serif; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-bar-wrap { background: var(--surface-alt, rgba(127,127,127,.12)); border-radius: 3px; height: 12px; overflow: hidden; }
+.lc-bar { height: 100%; background: var(--text-faint); border-radius: 3px; }
+.lc-bar.hot { background: var(--red, #d33); }
+.lc-bar.warm { background: var(--amber, #d29922); }
+.lc-days { font-family: 'JetBrains Mono', monospace; font-size: 11px; text-align: right; color: var(--text); }
+.lc-row.terminal .lc-name { color: var(--text-faint); font-style: italic; }
+.lc-row.terminal .lc-days { color: var(--text-faint); }
+.lc-note { font-size: 10px; color: var(--text-faint); padding: 0 14px 12px; font-style: italic; }
+.sub-flag { display: inline-block; font-family: 'Lexend', sans-serif; font-size: 10px; font-weight: 600; color: var(--amber, #d29922); border: 1px solid var(--amber, #d29922); border-radius: 3px; padding: 1px 6px; margin-left: 8px; }
+.sub-line { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
+
+/* ─── FINANCIAL PANEL ───────────────────── */
+.fin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid var(--border); }
+.fin-cell {
+  padding: 16px 18px;
+  border-right: 1px solid var(--border);
+  position: relative;
+}
+.fin-cell:last-child { border-right: none; }
+.fin-label { font-family: 'Lexend', sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+.fin-amount { font-family: 'JetBrains Mono', monospace; font-size: 22px; font-weight: 500; color: var(--text); line-height: 1; }
+.fin-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.fin-pct {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+.pct-good  { background: var(--green-bg); color: var(--green); }
+.pct-warn  { background: var(--amber-bg); color: var(--amber); }
+.pct-risk  { background: var(--red-bg); color: var(--red); }
+.pct-na    { background: var(--surface2); color: var(--text-faint); }
+
+/* Progress bar */
+.prog-wrap { margin-top: 8px; }
+.prog-bar { height: 6px; background: var(--surface3); border-radius: 3px; overflow: hidden; }
+.prog-fill { height: 100%; border-radius: 3px; transition: width 0.6s ease; }
+.prog-good { background: var(--green); }
+.prog-warn { background: var(--amber); }
+.prog-risk { background: var(--red); }
+
+/* Monthly table */
+.monthly-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.monthly-table th {
+  padding: 7px 10px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  font-family: 'Lexend', sans-serif;
+  font-size: 10px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: right;
+  white-space: nowrap;
+  cursor: default;
+}
+.monthly-table th:first-child { text-align: left; }
+.monthly-table td {
+  padding: 7px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.monthly-table td:first-child {
+  text-align: left;
+  font-family: 'Lexend', sans-serif;
+  font-size: 11px; font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.monthly-table tr:last-child td { border-bottom: none; font-weight: 600; color: var(--text); background: var(--surface2); }
+.monthly-table .val-pos { color: var(--green); }
+.monthly-table .val-zero { color: var(--text-faint); }
+
+/* ─── INDIRECT COST PANEL ───────────────── */
+.ic-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.ic-row:last-child { border-bottom: none; }
+.ic-label { font-size: 13px; font-weight: 500; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.ic-check { font-size: 15px; }
+.ic-value { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 500; color: var(--text); }
+.ic-rate { font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 8px; background: var(--accent-light); color: var(--accent); border-radius: 20px; border: 1px solid #BAE6FD; }
+
+/* ─── STATUS TABLES ─────────────────────── */
+.status-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.status-table th {
+  padding: 8px 12px;
+  text-align: center;
+  font-family: 'Lexend', sans-serif;
+  font-size: 10px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.status-table th.left { text-align: left; }
+.status-table td { padding: 8px 12px; text-align: center; border-bottom: 1px solid var(--surface2); }
+.status-table td.left { text-align: left; }
+.status-table tr:last-child td { border-bottom: none; }
+.status-table tr:hover td { background: var(--accent-light); }
+.status-icon { font-size: 15px; display: inline-block; }
+.status-null { color: var(--text-faint); font-size: 11px; font-family: 'JetBrains Mono', monospace; }
+.sub-link { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--accent); text-decoration: none; }
+.sub-link:hover { text-decoration: underline; }
+
+/* ─── LOADING / UPLOAD ──────────────────── */
+.state {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 60px 20px; gap: 12px;
+}
+.state-icon { font-size: 36px; opacity: 0.35; }
+.state-title { font-family: 'Lexend', sans-serif; font-size: 15px; font-weight: 600; color: var(--text-secondary); }
+.state-sub { font-size: 13px; color: var(--text-muted); text-align: center; max-width: 360px; line-height: 1.6; }
+.loader { width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.upload-area { padding: 20px 28px; display: flex; flex-direction: column; gap: 12px; }
+.upload-card {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: white;
+}
+.upload-card:hover, .upload-card.drag { border-color: var(--accent); background: var(--accent-light); }
+.upload-card input { display: none; }
+.upload-icon { font-size: 26px; margin-bottom: 8px; opacity: 0.45; }
+.upload-title { font-family: 'Lexend', sans-serif; font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.upload-sub { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.upload-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.upload-mini {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 14px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.15s;
+  background: white;
+}
+.upload-mini:hover { border-color: var(--accent); background: var(--accent-light); }
+.upload-mini input { display: none; }
+.upload-mini-icon { font-size: 18px; margin-bottom: 4px; }
+.upload-mini-title { font-family: 'Lexend', sans-serif; font-size: 12px; font-weight: 600; color: var(--text); }
+.upload-mini-status { font-size: 10px; color: var(--text-muted); margin-top: 3px; }
+.upload-mini-status.ok { color: var(--green); font-weight: 600; }
+
+/* ─── FOOTER ────────────────────────────── */
+.footer {
+  padding: 10px 28px;
+  background: var(--surface2);
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+/* ─── UTILITY ───────────────────────────── */
+.divider-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* ─── REPORT PANEL ──────────────────────── */
+.rp-chip {
+  padding: 5px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: 'Lexend', sans-serif;
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.rp-chip.rp-on { background: var(--accent); border-color: var(--accent); color: white; }
+.rp-chip:hover:not(.rp-on) { border-color: var(--accent); color: var(--accent); }
+</style>
+<link rel="stylesheet" href="./theme.css">
+<script>if (top !== self) document.documentElement.classList.add("embed");</script>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="header-brand">
+    <div class="header-logo">VT</div>
+    <div class="header-text">
+      <div class="header-eyebrow">Vermont · SHSO · GEARS</div>
+      <div class="header-title" id="hdr-title">Grant Directory</div>
+    </div>
+  </div>
+  <div class="header-stats">
+    <div class="stat-chip"><span class="stat-chip-num" id="stat-grants">—</span><span class="stat-chip-label">Grants</span></div>
+    <div class="stat-chip"><span class="stat-chip-num" id="stat-fy">—</span><span class="stat-chip-label">FYs</span></div>
+    <button id="legacy-toggle" title="Toggle Legacy Grants in signal calculation" style="background:none;border:1px solid rgba(255,255,255,0.3);border-radius:var(--radius);color:rgba(255,255,255,0.8);cursor:pointer;font-size:11px;padding:4px 10px;font-weight:500;transition:all 0.15s">📦 Legacy: ON</button>
+    <button id="dark-toggle" title="Toggle dark mode" style="background:none;border:1px solid rgba(255,255,255,0.3);border-radius:var(--radius);color:rgba(255,255,255,0.8);cursor:pointer;font-size:15px;padding:4px 8px;line-height:1;transition:all 0.15s">🌙</button>
+    <div class="header-meta" id="hdr-meta">Loading...</div>
+    <div class="header-meta" id="hdr-fr" style="display:none;font-weight:600"></div>
+
+  </div>
+</header>
+
+<!-- BREADCRUMB -->
+<div class="breadcrumb" id="bc" style="display:none">
+  <a onclick="goList()">Grant Directory</a>
+  <span class="breadcrumb-sep">›</span>
+  <span class="breadcrumb-current" id="bc-text"></span>
+  <div class="grant-nav" id="grant-nav" style="display:none">
+    <button class="grant-nav-btn" id="nav-prev" onclick="navGrant(-1)" disabled>← Prev</button>
+    <span class="grant-nav-info" id="nav-info"></span>
+    <button class="grant-nav-btn" id="nav-next" onclick="navGrant(1)" disabled>Next →</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+
+  <!-- Loading -->
+  <div class="state" id="st-load" style="display:none">
+    <div class="loader"></div>
+    <div class="state-title">Loading grant data...</div>
+    <div class="state-sub">Reading file…</div>
+  </div>
+
+  <!-- Load failure — the only state where the user must act. Data is loaded
+       automatically from this folder; there is no manual upload path. -->
+  <div class="state" id="st-error" style="display:none">
+    <div class="state-icon">⚠</div>
+    <div class="state-title" id="err-title">Grant data could not be loaded</div>
+    <div class="state-sub" id="err-detail"></div>
+    <button class="btn btn-primary" style="margin-top:6px" onclick="location.reload()">Retry</button>
+  </div>
+
+  <!-- List -->
+  <div id="view-list" style="display:none">
+    <div class="toolbar" id="toolbar">
+      <div class="filter-group">
+        <span class="filter-label">Search</span>
+        <div class="search-wrap">
+          <span class="search-icon">⊙</span>
+          <input type="text" class="search-input" id="q" placeholder="Grant, org, project, contact..." />
+        </div>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Type</span>
+        <select class="filter-select" id="f-type"><option value="">All</option></select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">FY</span>
+        <select class="filter-select" id="f-fy"><option value="">All</option></select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Signal</span>
+        <select class="filter-select" id="f-sig">
+          <option value="">All</option>
+          <option value="0">SIGNAL 0</option>
+          <option value="1">SIGNAL 1</option>
+          <option value="2">SIGNAL 2</option>
+          <option value="3">SIGNAL 3</option>
+          <option value="4">SIGNAL 4</option>
+          <option value="5">SIGNAL 5</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">System</span>
+        <select class="filter-select" id="f-legacy">
+          <option value="">All</option>
+          <option value="new">New GEARS</option>
+          <option value="legacy">Legacy</option>
+        </select>
+      </div>
+      <div class="toolbar-right">
+        <button class="btn btn-ghost" id="btn-reset">Reset filters</button>
+        <button class="btn btn-ghost" id="btn-report" onclick="toggleReportPanel()" title="Generate Word performance report">📊 Report</button>
+      </div>
+    </div>
+
+    <!-- REPORT PANEL -->
+    <div id="rp" style="display:none;padding:14px 28px 16px;background:var(--surface2);border-bottom:2px solid var(--border)">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <span style="font-family:'Lexend',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted)">📊 Generate Performance Report</span>
+        <button onclick="toggleReportPanel()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:15px;padding:0 4px;line-height:1">✕</button>
+      </div>
+      <div style="display:flex;align-items:flex-start;gap:28px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:7px">Grant Type</div>
+          <div id="rp-types" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        </div>
+        <div>
+          <div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:7px">Fiscal Year</div>
+          <div id="rp-years" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        </div>
+        <div style="margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding-top:2px">
+          <span id="rp-est" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">—</span>
+          <button id="rp-go" class="btn btn-primary" onclick="rpDownload()" disabled style="min-width:160px">📥 Download Report</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="results-bar">
+      <span id="res-info"></span><span class="kb-hint">Keys: <kbd>↑</kbd><kbd>↓</kbd> select · <kbd>Enter</kbd> open · <kbd>←</kbd><kbd>→</kbd> page / grant · <kbd>Esc</kbd> back · <kbd>?</kbd> help</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="font-size:12px;color:var(--text-muted)">Show</span>
+        <select id="per-page" class="filter-select" style="width:80px;padding:3px 6px;font-size:12px;">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="all">All</option>
+        </select>
+        <span style="color:var(--text-faint)">Click row for details</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th data-col="Grant Number">Grant #</th>
+              <th data-col="Grant Type">Type</th>
+              <th data-col="Sub Code">FY</th>
+              <th data-col="Organization">Organization</th>
+              <th data-col="Project Title">Project</th>
+              <th data-col="__signal" data-sort-num="1">Signal ▾</th>
+              <th class="no-sort">Links</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="pagination" id="pgn" style="display:none">
+      <div class="pg-info" id="pg-info"></div>
+      <div class="pg-btns" id="pg-btns"></div>
+    </div>
+  </div>
+
+  <!-- Detail -->
+  <div id="view-detail" style="display:none"></div>
+
+</div>
+
+<footer class="footer">
+  <span>SHSO GEARS · Grant Directory · Vermont Highway Safety Office</span>
+  <span id="ft-time"></span>
+</footer>
+
+<script>
+// ─────────────────────────────────────────────────────
+// CONFIG
+// ─────────────────────────────────────────────────────
+// Relative on purpose: works on any host or path. The manifest names the dated data file, so each
+// publish gets a new URL and no cache serves yesterday's figures.
+const MANIFEST_URL = "../api/manifest.json";
+
+// ─────────────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────────────
+let grants = [], invoices = [], qtrs = [], financial = [], indirectData = [], supervisors = [];
+let dataGenerated = "unknown";
+let filtered = [], curPage = 1;
+let sortCol = "__signal", sortDir = "asc", sortNum = true;
+let navList = [], navIdx = -1;
+let orgNavList = [];
+let giSelectedFYs      = [];
+let giSelectedPrograms = [];
+let giSortCol          = null;
+let giSortDir          = "asc";
+let showLegacy = true;  // global legacy toggle
+// This person's settings (views/settings.js): due rules, Signal, Grantee Score, report
+// weights, colours. Read once per load; the shell reloads this view when they change.
+const S = GGM.settings.get();
+const pctTone = p => p >= S.display.budgetGood / 100 ? "good" : p >= S.display.budgetWarn / 100 ? "warn" : "risk";
+const PER = S.display.perPage;
+const today = new Date();
+
+// ─────────────────────────────────────────────────────
+// BOOT
+// ─────────────────────────────────────────────────────
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("ft-time").textContent = today.toLocaleString();
+
+  loadData();
+
+  // Controls
+  document.getElementById("q").oninput        = () => { curPage=1; filter(); };
+  document.getElementById("f-type").onchange  = () => { curPage=1; filter(); };
+  document.getElementById("f-fy").onchange    = () => { curPage=1; filter(); };
+  document.getElementById("f-sig").onchange    = () => { curPage=1; filter(); };
+  document.getElementById("f-legacy").onchange = () => { curPage=1; filter(); };
+  // start at this person's "Rows per page" from Settings; the menu still changes it for now
+  { const sel = document.getElementById("per-page"), want = String(PER || 100);
+    if (![...sel.options].some(o => o.value === want)) sel.add(new Option(want, want), sel.options[sel.options.length - 1]);
+    sel.value = want; }
+  document.getElementById("per-page").onchange = () => { curPage=1; renderTable(); renderPagination(); };
+
+  // Legacy toggle
+  const legacyBtn = document.getElementById("legacy-toggle");
+  legacyBtn.onclick = () => {
+    showLegacy = !showLegacy;
+    legacyBtn.textContent = showLegacy ? "📦 Legacy: ON" : "📦 Legacy: OFF";
+    legacyBtn.style.borderColor = showLegacy ? "var(--border)" : "var(--accent)";
+    legacyBtn.style.color = showLegacy ? "var(--text-secondary)" : "var(--accent)";
+    curPage = 1; filter();
+  };
+
+  // Dark mode toggle
+  const html = document.documentElement;
+  const darkBtn = document.getElementById("dark-toggle");
+  const savedTheme = localStorage.getItem("shso_theme") || "light";
+  if (savedTheme === "dark") { html.setAttribute("data-theme","dark"); darkBtn.textContent = "☀️"; }
+  darkBtn.onclick = () => {
+    const isDark = html.getAttribute("data-theme") === "dark";
+    html.setAttribute("data-theme", isDark ? "light" : "dark");
+    darkBtn.textContent = isDark ? "🌙" : "☀️";
+    localStorage.setItem("shso_theme", isDark ? "light" : "dark");
+  };
+  document.getElementById("btn-reset").onclick = reset;
+
+  // Sort headers
+  document.querySelectorAll("th[data-col]").forEach(th => {
+    th.onclick = () => {
+      const c = th.dataset.col;
+      const n = !!th.dataset.sortNum;
+      if (sortCol === c) sortDir = sortDir==="asc" ? "desc" : "asc";
+      else { sortCol=c; sortDir="asc"; sortNum=n; }
+      document.querySelectorAll("th").forEach(t => t.classList.remove("sort-asc","sort-desc"));
+      th.classList.add(sortDir==="asc" ? "sort-asc" : "sort-desc");
+      filter();
+    };
+  });
+});
+
+// ─────────────────────────────────────────────────────
+// DATA LOADER
+// ─────────────────────────────────────────────────────
+
+async function loadData() {
+  showLoading("Reading data manifest…");
+
+  let manifest;
+  try {
+    manifest = await fetchJSON(MANIFEST_URL);
+  } catch (err) {
+    return showError("Data manifest could not be read",
+                     explainLoadFailure(err, "manifest.json"));
+  }
+
+  // Trust boundary: confine the next fetch to a plain .json file in api/ (no traversal, no other origin).
+  const file = str(manifest.current).trim();
+  if (!/^[A-Za-z0-9._-]+\.json$/.test(file)) {
+    return showError("Data manifest is invalid",
+                     `"current" must name a .json file in api/. Found: ${file || "(empty)"}`);
+  }
+
+  showLoading(`Loading ${file}…`);
+  let data;
+  try {
+    data = await fetchJSON("../api/" + file);
+  } catch (err) {
+    return showError(`${file} could not be loaded`, explainLoadFailure(err, file));
+  }
+
+  if (data && data.schema === 2) data = adaptV2(GGM.rules.apply(data, S));   // due dates by this person's rules, then Directory shape
+  if (!data || !Array.isArray(data.grants) || !data.grants.length) {
+    return showError("Data file contains no grants",
+                     `${file} loaded but its "grants" array is missing or empty. The run that published it may have failed.`);
+  }
+
+  ingestJSON(data, manifest);
+}
+
+async function fetchJSON(url) {
+  const res = await fetch(url, { cache: "no-store" });
+
+
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+// file:// is the one failure a generic fetch error does not explain, so name it.
+function explainLoadFailure(err, filename) {
+  if (location.protocol === "file:") {
+    return "This page was opened directly from disk. Browsers block data loading over file:// " +
+           "for security reasons, so the dashboard must be served over HTTP. " +
+           "Start it with: python -m ggm serve";
+  }
+  return `${err.message}. Confirm ${filename} is in api/ and the GGM server is running.`;
+}
+
+function ingestJSON(data, manifest) {
+  grants       = data.grants      || [];
+  invoices     = data.invoices    || [];
+  qtrs         = data.qtrs        || [];
+  financial    = data.financial   || [];
+  indirectData = data.indirect    || [];
+  supervisors  = data.supervisors || [];
+
+  // Normalize QTR numbers (DRE vendor bug fix)
+  normalizeQTR();
+
+  // The publish time, not today's date: stale data must never look freshly refreshed.
+  const stamp = manifest?.generated || data.generated;
+  dataGenerated = stamp ? new Date(stamp).toLocaleString() : "unknown";
+  setHeaderMeta();
+
+  // A zero count means the per-invoice Financial Reimbursement detail is missing from this dataset.
+  const frCount = invoices.filter(i => i && typeof i.reimbursement === "object").length;
+  const banner = document.getElementById("hdr-fr");
+  if (banner) {
+    banner.textContent = frCount ? `⛁ ${frCount} FR breakdowns` : "⚠ No FR breakdown data in this file";
+    banner.style.color = frCount ? "var(--green)" : "var(--red, #d33)";
+    banner.style.display = "inline";
+  }
+
+  tryInit();
+}
+
+function setHeaderMeta() {
+  const el = document.getElementById("hdr-meta");
+  if (el) el.textContent = "Data as of " + dataGenerated;
+}
+
+function tryInit() {
+  if (grants.length) initAll();
+}
+
+function normalizeQTR() {
+  // Vendor bug fix: DREQTR1 → DRE-QTR1
+  qtrs = qtrs.map(r => {
+    let qn = str(r["QTR Number"]);
+    if (qn.startsWith("DRE") && !qn.startsWith("DRE-")) qn = "DRE-" + qn.slice(3);
+    return { ...r, "QTR Number": qn };
+  });
+}
+
+// ─────────────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────────────
+function updateStats() {
+  const yrs = [...new Set(grants.map(r => str(r["Sub Code"] || r["Year"])).filter(Boolean))];
+  document.getElementById("stat-grants").textContent = grants.length;
+  document.getElementById("stat-fy").textContent     = yrs.length;
+  setHeaderMeta();
+}
+
+function initAll() {
+  updateStats();
+  // Populate filter dropdowns
+  const types = [...new Set(grants.map(r => str(r["Grant Type"])).filter(Boolean))].sort();
+  const years = [...new Set(grants.map(r => str(r["Sub Code"]||r["Year"])).filter(Boolean))].sort((a,b) => b-a);
+  const ft = document.getElementById("f-type"), ff = document.getElementById("f-fy");
+  ft.innerHTML = '<option value="">All Types</option>';
+  ff.innerHTML = '<option value="">All Years</option>';
+  types.forEach(t => ft.innerHTML += `<option value="${t}">${t}</option>`);
+  years.forEach(y => ff.innerHTML += `<option value="${y}">FY${y}</option>`);
+  filter();
+  showList();
+}
+
+// ─────────────────────────────────────────────────────
+// FILTER + SORT
+// ─────────────────────────────────────────────────────
+function reset() {
+  document.getElementById("q").value = "";
+  document.getElementById("f-type").value = "";
+  document.getElementById("f-fy").value = "";
+  document.getElementById("f-sig").value = "";
+  document.getElementById("f-legacy").value = "";
+  curPage = 1; filter();
+}
+
+function filter() {
+  const q  = document.getElementById("q").value.toLowerCase();
+  const tp = document.getElementById("f-type").value;
+  const fy = document.getElementById("f-fy").value;
+  const sg = document.getElementById("f-sig").value;
+  const lg = document.getElementById("f-legacy").value;
+
+  filtered = grants.filter(r => {
+    const mq = !q ||
+      str(r["Grant Number"]).toLowerCase().includes(q) ||
+      str(r["Organization"]).toLowerCase().includes(q) ||
+      str(r["Project Title"]).toLowerCase().includes(q) ||
+      str(r["Project Director"]).toLowerCase().includes(q) ||
+      str(r["Authorizing Official"]).toLowerCase().includes(q);
+    const mt = !tp || r["Grant Type"] === tp;
+    const mf = !fy || str(r["Sub Code"]||r["Year"]) === str(fy);
+    const ms = !sg || calcSignal(str(r["Grant Number"]), parseInt(r["Sub Code"]||r["Year"])).level === parseInt(sg);
+    const ml = !lg || (lg === "legacy" ? r["legacy"] === true : !r["legacy"]);
+    const mlt = showLegacy || !r["legacy"];  // global legacy toggle
+    return mq && mt && mf && ms && ml && mlt;
+  });
+
+  filtered.sort((a, b) => {
+    let va, vb;
+    if (sortCol === "__signal") {
+      va = calcSignal(str(a["Grant Number"]), parseInt(a["Sub Code"]||a["Year"])).level;
+      vb = calcSignal(str(b["Grant Number"]), parseInt(b["Sub Code"]||b["Year"])).level;
+      return sortDir === "asc" ? va - vb : vb - va;
+    }
+    va = str(a[sortCol]).toLowerCase();
+    vb = str(b[sortCol]).toLowerCase();
+    return sortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
+  });
+
+  renderTable(); renderPagination();
+}
+
+// ─────────────────────────────────────────────────────
+// RENDER LIST
+// ─────────────────────────────────────────────────────
+function getPerPage() {
+  const v = document.getElementById("per-page")?.value;
+  if (!v || v === "all") return Infinity;
+  return parseInt(v);
+}
+
+function renderTable() {
+  const per   = getPerPage();
+  const start = per === Infinity ? 0 : (curPage-1)*per;
+  const rows  = per === Infinity ? filtered : filtered.slice(start, start+per);
+  const tbody = document.getElementById("tbody");
+  tbody.innerHTML = "";
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-faint)">No grants match current filters.</td></tr>`;
+    document.getElementById("res-info").innerHTML = "Showing <span>0</span> results";
+    return;
+  }
+
+  rows.forEach(row => {
+    const gn = str(row["Grant Number"]);
+    const parts = gn.split("-");
+    const short = parts.length >= 5 ? parts[4] : "";
+    const fy = parseInt(row["Sub Code"]||row["Year"]||0);
+    const sig = calcSignal(gn, fy);
+    const tr = document.createElement("tr");
+    tr.onclick = () => showDetail(gn);
+    tr.dataset.gn = gn;
+    tr.innerHTML = `
+      <td><div class="cell-grant"><div class="grant-num">${esc(gn)}</div><div class="grant-short">${esc(short)}</div></div></td>
+      <td><span class="badge badge-${esc(str(row["Grant Type"]))}">${esc(str(row["Grant Type"])||"—")}</span>${row["legacy"] ? ` <span class="badge badge-legacy">Legacy</span>` : ""}${isAmendment(str(row["Grant Number"]), row) ? ` <span class="badge badge-amendment">${amendmentLabel(str(row["Grant Number"]), row)}</span>` : ""}</td>
+      <td><span class="badge badge-year">FY${fy||"—"}</span></td>
+      <td><div class="org-name" title="${esc(str(row['Organization']))}"><a onclick="event.stopPropagation();showGI(this.dataset.org)" data-org="${esc(str(row['Organization']))}" style="color:var(--accent);cursor:pointer;text-decoration:none;font-weight:600" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">${esc(str(row["Organization"])||"—")}</a></div></td>
+      <td><div class="proj-title" title="${esc(str(row["Project Title"]))}">${esc(str(row["Project Title"])||"—")}</div></td>
+      <td><span class="signal signal-${sig.level}">${sig.label}</span></td>
+      <td>
+        <div class="link-row">
+          ${lbtn(row["Landing Page URL"],    "🏠","Landing Page")}
+          ${lbtn(row["Grant Agreement URL"], "📄","Grant Agreement", row["Landing Page URL"])}
+          ${lbtn(row["Project Details URL"], "📋","Project Details", row["Landing Page URL"])}
+          ${lbtn(row["Indirect Costs Form URL"],  "💰","Indirect Costs", row["Landing Page URL"])}
+          ${lbtn(row["Scoring Sheet URL"],   "⭐","Scoring Sheet", row["Landing Page URL"])}
+        </div>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+
+  const per2  = getPerPage();
+  const total = filtered.length;
+  const start2 = per2 === Infinity ? 0 : (curPage-1)*per2;
+  const end   = per2 === Infinity ? total : Math.min(start2+per2, total);
+  document.getElementById("res-info").innerHTML = `Showing <span>${total ? start2+1 : 0}–${end}</span> of <span>${total}</span> grants`;
+}
+
+function renderPagination() {
+  const per   = getPerPage();
+  const total = filtered.length;
+  const pages = per === Infinity ? 1 : Math.ceil(total/per);
+  const pg = document.getElementById("pgn");
+  if (pages <= 1) { pg.style.display="none"; return; }
+  pg.style.display = "flex";
+  document.getElementById("pg-info").textContent = `Page ${curPage} of ${pages}`;
+  const pb = document.getElementById("pg-btns");
+  pb.innerHTML = "";
+  const add = (lbl, p, act, dis) => {
+    const b = document.createElement("button");
+    b.className = "pg-btn" + (act?" active":""); b.textContent=lbl; b.disabled=dis;
+    b.onclick = () => { curPage=p; renderTable(); renderPagination(); window.scrollTo(0,0); };
+    pb.appendChild(b);
+  };
+  add("←", curPage-1, false, curPage===1);
+  let s=Math.max(1,curPage-2), e=Math.min(pages,s+4);
+  if (e-s<4) s=Math.max(1,e-4);
+  for (let i=s;i<=e;i++) add(i,i,i===curPage,false);
+  add("→", curPage+1, false, curPage===pages);
+}
+
+// ─────────────────────────────────────────────────────
+// DETAIL VIEW
+// ─────────────────────────────────────────────────────
+function showDetail(gn, sourceList) {
+  const grant = grants.find(r => r["Grant Number"] === gn);
+  if (!grant) return;
+
+  // Set up navigation list
+  navList = sourceList || filtered.map(r => r["Grant Number"]);
+  navIdx  = navList.indexOf(gn);
+
+  const fy        = parseInt(grant["Sub Code"]||grant["Year"]||0);
+  const sig       = calcSignal(gn, fy);
+  const gInv      = invoices.filter(r => r["Parent Grant Number"] === gn);
+  const gQTR      = qtrs.filter(r => r["Parent Grant Number"] === gn);
+  const fin = getFinancialSummary(gn);
+  const { synth: finRow, actTotal, actMatch } = fin;
+  const icRow     = indirectData.find(r => str(r["Grant Number"]) === gn);
+  const qtrStatus = calcQTRStatus(gQTR, fy, !!grant["legacy"], execOf(grant));
+  const invStatus = calcINVStatus(gInv, fy, !!grant["legacy"], execOf(grant));
+  const hasExt    = gInv.some(r => isSupplemental(r["Invoice Number"]));
+
+  // Budget figures
+  const apvBudget = getApprovedBudget(grant);
+  const apvTotal  = apvBudget.amount;
+  const apvMatch  = grant.money ? (grant.money.match_committed || 0) : num(grant["Apv Match Total"]);
+
+  // utilization is federal: unknown when the only budget figure includes match (legacy rows; D-29)
+  const pctUsed  = apvTotal > 0 && !apvBudget.matchInclusive && actTotal != null ? actTotal / apvTotal : null;
+
+  document.getElementById("bc").style.display = "flex";
+  document.getElementById("bc-text").textContent = gn;
+  document.getElementById("hdr-title").textContent = "Grant Detail";
+
+  // Nav arrows
+  const navEl = document.getElementById("grant-nav");
+  if (navList.length > 1) {
+    navEl.style.display = "flex";
+    document.getElementById("nav-prev").disabled = navIdx <= 0;
+    document.getElementById("nav-next").disabled = navIdx >= navList.length - 1;
+    document.getElementById("nav-info").textContent = `${navIdx+1} / ${navList.length}`;
+  } else {
+    navEl.style.display = "none";
+  }
+
+  const dv = document.getElementById("view-detail");
+  dv.innerHTML = `
+  <div class="detail">
+
+    <!-- HERO -->
+    <div class="hero-card">
+      <div>
+        <div class="hero-eyebrow">${esc(gn)}</div>
+        <div class="hero-title">${esc(str(grant["Project Title"])||"—")}</div>
+        <div class="hero-org" style="display:flex;align-items:center;gap:10px">
+          ${esc(str(grant["Organization"])||"—")}
+          <button onclick="showGI('${jsArg(grant['Organization'])}')" style="padding:3px 10px;border-radius:20px;border:1px solid var(--accent);background:var(--accent-light);color:var(--accent);font-family:'Lexend',sans-serif;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.15s" onmouseover="this.style.background='var(--accent)';this.style.color='white'" onmouseout="this.style.background='var(--accent-light)';this.style.color='var(--accent)'">
+            ↗ Organization View
+          </button>
+        </div>
+        <div class="hero-meta">
+          <span class="badge badge-${esc(str(grant["Grant Type"]))}">${esc(str(grant["Grant Type"])||"—")}</span>
+          <span class="badge badge-year">FY${fy}</span>
+          ${grant["legacy"] ? `<span class="badge badge-legacy">Legacy</span>` : ""}
+          ${isAmendment(gn, grant) ? `<span class="badge badge-amendment">${amendmentLabel(gn, grant)}</span>` : ""}
+          <span class="signal signal-${sig.level}">${sig.label}</span>
+        </div>
+      </div>
+      <div class="hero-links">
+        ${heroLink(grant["Landing Page URL"],    "🏠", "Landing Page")}
+        ${grant["Agreement Type"] === "LU"
+          ? `<span class="hero-link off" title="LU agreements are internal: GEARS holds no agreement document for them">📄 Internal agreement (LU)</span>`
+          : heroLink(grant["Grant Agreement URL"], "📄", grant["Agreement Type"] === "MU" ? "MOU" : "Grant Agreement", grant["Landing Page URL"])}
+        ${grant["Amendment PDF URL"] ? heroLink(grant["Amendment PDF URL"], "📄", grant["Agreement Type"] === "MU" ? "MOU Amendment" : "Grant Amendment") : ""}
+        ${heroLink(grant["Project Details URL"], "📋", "Project Details", grant["Landing Page URL"])}
+        ${heroLink(grant["Indirect Costs Form URL"],  "💰", "Indirect Costs", grant["Landing Page URL"])}
+        ${heroLink(grant["Scoring Sheet URL"],   "⭐", "Scoring Sheet", grant["Landing Page URL"])}
+        <button class="print-btn" onclick="exportPDF('${jsArg(gn)}')" title="Export as PDF">📄 Export PDF</button>
+      </div>
+    </div>
+
+    <!-- CONTACTS -->
+    <div class="section-head">Contacts</div>
+    <div class="contacts-row">
+      ${contactCard("Authorizing Official", grant.contacts?.authorizingOfficial, grant["Authorizing Official"])}
+      ${contactCard("Project Director",     grant.contacts?.projectDirector,     grant["Project Director"])}
+      ${contactCard("Financial Officer",    grant.contacts?.financialOfficer,    grant["Financial Officer"])}
+    </div>
+    ${submitterBlock(grant)}
+
+    <!-- LIFECYCLE -->
+    ${lifecycleSection(grant)}
+
+    <!-- FINANCIAL PANEL -->
+    <div class="section-head">Budget & Expenditure</div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Financial Summary</div>
+        <div class="panel-sub">${fin.money ? (fin.money.claimed_source === "invoices" ? `Claimed on ${fin.money.invoices_submitted} submitted invoice(s) · federal share` : "SHSO Financial Report (GEARS blocks this grant's invoices)") : finRow ? "SHSO Financial Report · " + esc(str(finRow["EA"] || "")) : "Financial data not loaded"}</div>
+      </div>
+      <div class="fin-grid">
+        ${finCell(
+            apvBudget.matchInclusive ? "Approved Budget (incl. match)" : "Approved Budget",
+            apvTotal, null, null,
+            apvBudget.matchInclusive
+              ? "This grant has no Apv Total (federal award) in the portal export, so Apv Program Total is shown instead — it INCLUDES the grantee match, so the federal award is lower than this figure."
+              : grant.money && grant.money.award_source ? "Federal award · " + grant.money.award_source : "Federal award (Apv Total)")}
+        ${finCell(fin.money ? "Claimed" : "Expended", actTotal, apvTotal > 0 && !apvBudget.matchInclusive && actTotal != null ? actTotal/apvTotal : null, apvTotal, fin.money ? (actTotal == null ? "Unknown: GEARS blocks the invoices and the Financial Report has no row" : "Federal share claimed on submitted invoices") : "Actual cash disbursed")}
+        ${finCell("Remaining", apvTotal > 0 && actTotal != null ? apvTotal - actTotal : null, null, null, "Unspent budget")}
+      </div>
+      ${apvMatch > 0 ? `
+      <div class="fin-grid" style="border-top:1px solid var(--border)">
+        ${finCell("Match Committed", apvMatch, null, null, "Approved match on the agreement")}
+        ${finCell("Match Provided", actMatch, apvMatch > 0 ? actMatch/apvMatch : null, apvMatch, "Match the grantee reported on its invoices")}
+        ${fin.money && fin.money.total_project != null ? finCell("Total Project", fin.money.total_project, null, null, "Approved federal + match on the agreement") : finCell("Match Remaining", apvMatch - actMatch, null, null, "Outstanding match balance")}
+      </div>` : ""}
+      ${fin.money && fin.money.flags.length ? `<div style="margin:10px 16px;padding:10px 12px;border:1px solid var(--amber-border);border-radius:8px;background:var(--amber-bg);font-size:12.5px">
+        <b>⚠ Needs review</b> (the GEARS sources disagree; nothing was picked)<ul style="margin:6px 0 0 18px;padding:0">${fin.money.flags.map(f => `<li>${esc(f.text)}</li>`).join("")}</ul></div>` : ""}
+      ${finRow ? monthlyTable(finRow, FIN_MONTHS, fin.money && fin.money.claimed_by_month ? "Claimed" : "Expended") : ""}
+    </div>
+
+    <!-- INDIRECT COST -->
+    ${icPanel(icRow)}
+
+    <!-- QTR REPORTS -->
+    <div class="section-head">Quarterly Reports</div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">AOT Monitoring — Quarterly Reports</div>
+        <div class="panel-sub">${gQTR.length} report(s) on record</div>
+      </div>
+      <table class="status-table">
+        <thead><tr>
+          <th class="left">Period</th>
+          <th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FR</th>
+        </tr></thead>
+        <tbody><tr>
+          <td class="left" style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-faint)">FY${fy}</td>
+          ${["QTR1","QTR2","QTR3","QTR4","QTR5"].map(q=>`<td>${qtrCell(q,qtrStatus,gQTR)}</td>`).join("")}
+        </tr></tbody>
+      </table>
+      ${gQTR.length ? qtrDetailTable(gQTR) : ""}
+    </div>
+
+    <!-- INVOICES -->
+    <div class="section-head">Invoice Activity</div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">AOT Invoices — Monthly Status</div>
+        <div class="panel-sub">${gInv.length} invoice(s) on record</div>
+      </div>
+      <table class="status-table">
+        <thead><tr>
+          <th class="left">Period</th>
+          ${["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"].map(m=>`<th>${m}</th>`).join("")}
+          ${hasExt ? `<th data-tip="Extra invoice: opened by SHSO when a grantee missed a claim. Optional, no due date, never counted as missing.">Ext</th>` : ""}
+        </tr></thead>
+        <tbody><tr>
+          <td class="left" style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-faint)">FY${fy}</td>
+          ${["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"].map(m=>`<td>${invCell(m,invStatus,gInv)}</td>`).join("")}
+          ${hasExt ? `<td>${extCell(gInv)}</td>` : ""}
+        </tr></tbody>
+      </table>
+      ${gInv.length ? invDetailTable(gInv) : ""}
+    </div>
+
+    ${supervisorPanel(gn, grant["Grant Type"])}
+
+  </div>`;
+
+  document.getElementById("view-list").style.display   = "none";
+  document.getElementById("view-detail").style.display = "block";
+  window.scrollTo(0, 0);
+}
+
+// ─────────────────────────────────────────────────────
+// FINANCIAL HELPERS
+// ─────────────────────────────────────────────────────
+function finCell(label, amount, pct, budget, sub) {
+  const hasAmt = amount !== null && amount !== undefined && !isNaN(amount);
+  let pctClass = "pct-na", pctText = "N/A";
+  if (pct !== null && pct !== undefined) {
+    pctText = (pct*100).toFixed(1) + "%";
+    pctClass = "pct-" + pctTone(pct);
+  }
+  let progClass = pctClass.replace("pct-","prog-");
+  return `
+  <div class="fin-cell">
+    <div class="fin-label">${esc(label)}</div>
+    <div class="fin-amount">${hasAmt ? fmt(amount) : "—"}</div>
+    <div class="fin-sub">${esc(sub)}</div>
+    ${pct !== null && pct !== undefined ? `
+    <span class="fin-pct ${pctClass}">${pctText}</span>
+    <div class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill ${progClass}" style="width:${Math.min(pct*100,100).toFixed(1)}%"></div></div>
+    </div>` : ""}
+  </div>`;
+}
+
+function monthlyTable(row, months, label = "Expended") {
+  const short = ["OCT","NOV","DEC","JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP"];
+  if (num(row["Monthly Extra"]) || num(row["Monthly Extra Match"])) { months = [...months, "Extra"]; short.push("EXT"); }
+  const vals  = months.map(m => num(row["Monthly " + m] || row["Monthly"+m] || 0));
+  const matchVals = months.map(m => num(row["Monthly " + m + " Match"] || row["Monthly"+m+"Match"] || 0));
+  const hasMatch  = matchVals.some(v => v > 0);
+  const total = vals.reduce((a,b)=>a+b,0);
+  const mTotal = matchVals.reduce((a,b)=>a+b,0);
+
+  return `
+  <div style="overflow-x:auto">
+  <table class="monthly-table">
+    <thead><tr>
+      <th>Row</th>
+      ${short.map(m=>`<th>${m}</th>`).join("")}
+      <th>Total</th>
+    </tr></thead>
+    <tbody>
+      <tr>
+        <td>${label}</td>
+        ${vals.map(v=>`<td class="${v>0?"val-pos":"val-zero"}">${v>0?fmt(v):"—"}</td>`).join("")}
+        <td>${fmt(total)}</td>
+      </tr>
+      ${hasMatch ? `<tr>
+        <td>Match</td>
+        ${matchVals.map(v=>`<td class="${v>0?"val-pos":"val-zero"}">${v>0?fmt(v):"—"}</td>`).join("")}
+        <td>${fmt(mTotal)}</td>
+      </tr>` : ""}
+    </tbody>
+  </table>
+  </div>`;
+}
+
+function qtrDetailTable(rows) {
+  return `<table class="status-table">
+    <thead><tr>
+      <th class="left">Report Number</th>
+      <th class="left">Period</th>
+      <th>Status</th>
+      <th>Link</th>
+    </tr></thead>
+    <tbody>${rows.map(q=>`<tr>
+      <td class="left"><span style="font-family:'JetBrains Mono',monospace;font-size:11px">${esc(str(q["QTR Number"]))}</span></td>
+      <td class="left" style="color:var(--text-secondary)">${esc(str(q["QTR Period"]))}</td>
+      <td><span style="font-size:11px;color:var(--green)">${esc(str(q["QTR Status"]))}</span></td>
+      <td>${str(q["QTR URL"]).startsWith("http")?`<a class="lbtn" href="${esc(str(q["QTR URL"]))}" target="_blank" data-tip="Open Report">🔗</a>`:'<span class="status-null">—</span>'}</td>
+    </tr>`).join("")}</tbody>
+  </table>`;
+}
+
+function invDetailTable(rows) {
+  const regular = rows.filter(r => !isSupplemental(r["Invoice Number"]));
+  const supp    = rows.filter(r => isSupplemental(r["Invoice Number"]));
+  const rowHtml = r => {
+    const fr = r.reimbursement;
+    const hasFR = fr && typeof fr === "object";
+    const rid = hasFR ? "fr-" + str(r["Invoice Number"]).replace(/[^A-Za-z0-9]/g,"") : "";
+    const numHtml = `<span style="font-family:'JetBrains Mono',monospace;font-size:11px">${esc(str(r["Invoice Number"]))}</span>`;
+    const numCell = hasFR
+      ? `<span class="fr-toggle" onclick="toggleFR('${rid}')"><span class="fr-caret" id="${rid}-c">▸</span> ${numHtml} <span class="fr-tag">⛁ expenses</span></span>`
+      : numHtml;
+    const mainRow = `<tr>
+      <td class="left">${numCell}${isSupplemental(r["Invoice Number"]) ? ` <span class="badge badge-supplemental">Supplemental</span>` : ""}</td>
+      <td class="left" style="color:var(--text-secondary)">${esc(str(r["Invoice Period"]))}</td>
+      <td><span style="font-size:11px;color:var(--green)">${esc(str(r["Invoice Status"]))}</span></td>
+      <td>${str(r["Invoice URL"]).startsWith("http")?`<a class="lbtn" href="${esc(str(r["Invoice URL"]))}" target="_blank" data-tip="Open Invoice">🔗</a>`:'<span class="status-null">—</span>'}</td>
+    </tr>`;
+    const detailRow = hasFR
+      ? `<tr id="${rid}" class="fr-detail-row" style="display:none"><td colspan="4" class="fr-detail-cell">${frDrilldown(fr, str(r["Invoice URL"]))}</td></tr>`
+      : "";
+    return mainRow + detailRow;
+  };
+  return `<table class="status-table">
+    <thead><tr>
+      <th class="left">Invoice Number</th>
+      <th class="left">Period</th>
+      <th>Status</th>
+      <th>Link</th>
+    </tr></thead>
+    <tbody>${regular.map(rowHtml).join("")}${supp.length ? `<tr><td colspan="4" style="padding:6px 10px;font-size:11px;color:var(--text-faint);border-top:2px dashed var(--border);font-family:'Lexend',sans-serif;font-weight:600;letter-spacing:0.05em">SUPPLEMENTAL INVOICES</td></tr>${supp.map(rowHtml).join("")}` : ""}</tbody>
+  </table>`;
+}
+
+// ─── FR EXPENSE DRILL-DOWN ───────────────────────────────
+// Renders the nested reimbursement record for one invoice: canonical totals,
+// per-category breakdown (EE only — the other types report a single set that
+// equals the canonical line), and reviewer comments.
+function frFmt(v) { return (v !== undefined && str(v).trim() !== "") ? fmt(num(v)) : "—"; }
+
+function frDrilldown(fr, invoiceUrl) {
+  const canon = [
+    ["Budget",       fr.Norm_Budget],
+    ["Adj. Budget",  fr.Norm_AdjBudget],
+    ["Prior Exp.",   fr.Norm_PriorExp],
+    ["Current Exp.", fr.Norm_CurrentExp],
+    ["Balance",      fr.Norm_Balance],
+    ["Payment",      fr.Norm_Payment],
+  ];
+  const chips = canon.map(([lbl,v]) =>
+    `<div class="fr-chip"><div class="fr-chip-lbl">${lbl}</div><div class="fr-chip-val">${frFmt(v)}</div></div>`
+  ).join("");
+
+  const gt = str(fr["Grant Type"]).toUpperCase();
+  let catTable = "";
+  if (gt === "EE") {
+    const cats = [["OP","OP · Occupant Protection"],["DUI","DUI · Impaired Driving"],
+                  ["DD","DD · Distracted Driving"],["Equip","Equip · Equipment"]];
+    const cols = [["Bgt","Budget"],["AdjBgt","Adj Budget"],["PE","Prior Exp"],
+                  ["CPE","Current Exp"],["Bal","Balance"]];
+    const bodyRows = cats.map(([c,label]) => {
+      const any = cols.some(([pre]) => str(fr[pre+"Total"+c] || "") !== "");
+      if (!any) return "";
+      const cells = cols.map(([pre]) => `<td>${frFmt(fr[pre+"Total"+c])}</td>`).join("");
+      return `<tr><td class="left">${label}</td>${cells}</tr>`;
+    }).join("");
+    if (bodyRows) {
+      catTable = `<div class="fr-sub-title">Program-area totals (EE)</div>
+        <table class="fr-cat-table"><thead><tr><th class="left">Category</th>${cols.map(([,l])=>`<th>${l}</th>`).join("")}</tr></thead>
+        <tbody>${bodyRows}</tbody></table>`;
+    }
+  }
+
+  const comments = str(fr.Norm_Comments).trim();
+  const commentsBlock = comments
+    ? `<div class="fr-sub-title">Reviewer comments</div><div class="fr-comments">${esc(comments)}</div>`
+    : "";
+
+  // No link here on purpose. The invoice row above already carries a link to the
+  // invoice landing page, so repeating it inside the drilldown is noise. And a
+  // direct Financial Reimbursement URL must never be linked: the vendor resolves
+  // sub-form URLs against whichever document the session currently has open, so
+  // opening April and clicking July's FR link shows April.
+  const link = "";
+
+  return `<div class="fr-drill">
+      <div class="fr-drill-head"><span class="fr-drill-title">Financial Reimbursement${gt ? " — " + esc(gt) : ""}</span>${link}</div>
+      <div class="fr-chips">${chips}</div>
+      ${catTable}
+      ${frItemTable(fr)}
+      ${commentsBlock}
+    </div>`;
+}
+
+// Itemized line-item breakdown — per-type alias schemas (verified against
+// every FR form). Rows with no populated (nonzero) value are hidden. Prior-Exp is
+// absent per-line for DRE (and mostly EE), so those cells show "—".
+function frLineRows(fr) {
+  const gt = str(fr["Grant Type"]).toUpperCase();
+  const rows = [];
+  const push = (label, b, a, p, c, bal) =>
+    rows.push({ label, b: fr[b], a: fr[a], p: fr[p], c: fr[c], bal: fr[bal] });
+
+  if (gt === "EE") {
+    const areas = [["OP","OP"],["DUI","DUI"],["DD","DD"],["Equip","Equip"]];
+    const items = [["Salaries","Salaries"],["Mileage","Mileage"],["Travel","Travel"],["IDC","Indirect"]];
+    areas.forEach(([ac,al]) => items.forEach(([ic,il]) =>
+      push(`${al} · ${il}`, `Bgt${ic}${ac}`, `AdjBgt${ic}${ac}`, `PE${ic}${ac}`, `CPE${ic}${ac}`, `Bal${ic}${ac}`)));
+    [["FedShare","Federal Share"],["MatchAmt","Match Amount"],["CashMatch","Cash Match"],["InKindMatch","In-Kind Match"]]
+      .forEach(([s,l]) => push(l, `Bgt${s}`, `AdjBgt${s}`, `PE${s}`, `CPE${s}`, `Bal${s}`));
+  } else if (gt === "DRE") {
+    [["Salaries","Salaries"],["Supplies","Supplies"],["Travel","Travel"],["Equip","Equipment"],["IDC","Indirect Cost"]]
+      .forEach(([s,l]) => push(l, `lblBgt${s}DRE`, `monAdjBgt${s}DRE`, "", `monCPE${s}DRE`, `lblBal${s}DRE`));
+    push("Federal Share", "lblBgtFedShare", "", "", "lblCPEFedShare", "lblBalFedShare");
+  } else { // EDUC / TRCC (flat)
+    [["Personal","Personal Services"],["Salaries","Salaries"],["Contract","Contract Services"],
+     ["Equip","Equipment"],["Supplies","Supplies"],["Travel","Travel"],["OOE","Other Op. Ex."],
+     ["OpEx","Operating Ex."],["ICTRC","Indirect Cost"]]
+      .forEach(([s,l]) => push(l, `Bgt${s}`, `AdjBgt${s}`, `PE${s}`, `CPE${s}`, `Bal${s}`));
+    [["FedShare","Federal Share"],["ReqMatch","Required Match"],["HardMatch","Hard Match"],["SoftMatch","Soft Match"]]
+      .forEach(([s,l]) => push(l, `Bgt${s}`, `AdjBgt${s}`, `PE${s}`, `CPE${s}`, `Bal${s}`));
+  }
+  return rows.filter(r => [r.b, r.a, r.p, r.c, r.bal].some(v => num(v) !== 0));
+}
+
+function frItemTable(fr) {
+  const rows = frLineRows(fr);
+  if (!rows.length) return "";
+  const body = rows.map(r => `<tr>
+      <td class="left">${esc(r.label)}</td>
+      <td>${frFmt(r.b)}</td><td>${frFmt(r.a)}</td><td>${frFmt(r.p)}</td><td>${frFmt(r.c)}</td><td>${frFmt(r.bal)}</td>
+    </tr>`).join("");
+  return `<div class="fr-sub-title">Itemized breakdown</div>
+    <table class="fr-cat-table">
+      <thead><tr><th class="left">Line item</th><th>Budget</th><th>Adj Budget</th><th>Prior Exp</th><th>Current Exp</th><th>Balance</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+}
+
+function toggleFR(rid) {
+  const row = document.getElementById(rid);
+  const caret = document.getElementById(rid + "-c");
+  if (!row) return;
+  const open = row.style.display !== "none";
+  row.style.display = open ? "none" : "table-row";
+  if (caret) caret.textContent = open ? "▸" : "▾";
+}
+
+// ─────────────────────────────────────────────────────
+// STATUS CELLS
+// ─────────────────────────────────────────────────────
+function qtrCell(q, status, rows) {
+  const sub = rows.some(r => qtrOf(r) === q && !IN_PROCESS.test(str(r["QTR Status"])));
+  if (sub) return `<span class="status-icon">✅</span>`;
+  const f = status[q];
+  if (!f) return `<span class="status-null">—</span>`;
+  return `<span class="status-icon">${f==="WARNING"?"⚠️":f==="ESCALATION"?"⁉️":"🚩"}</span>`;
+}
+
+// Extra (Ext) invoice: SHSO opens one when a grantee missed a claim. Rare and optional: shown when it
+// exists, never due, never counted as missing.
+function extCell(rows) {
+  const ext = rows.filter(r => isSupplemental(r["Invoice Number"]));
+  if (!ext.length) return `<span class="status-null">—</span>`;
+  const sub = ext.some(r => !IN_PROCESS.test(str(r["Invoice Status"])));
+  return `<span class="status-icon" data-tip="${esc(ext.map(r => str(r["Invoice Number"]) + ": " + str(r["Invoice Status"])).join(" · "))}">${sub ? "✅" : "🕓"}</span>`;
+}
+function invCell(month, status, rows) {
+  const sub = rows.some(r => {
+    const p = str(r["Invoice Number"]).split("-");
+    return p.length>=3 && p[2]===month && !IN_PROCESS.test(str(r["Invoice Status"]));
+  });
+  if (sub) return `<span class="status-icon">✅</span>`;
+  const f = status[month];
+  if (!f) return `<span class="status-null">—</span>`;
+  return `<span class="status-icon">${f==="WARNING"?"⚠️":f==="ESCALATION"?"⁉️":"🚩"}</span>`;
+}
+
+// ─────────────────────────────────────────────────────
+// IC PANEL
+// ─────────────────────────────────────────────────────
+function icPanel(icRow) {
+  if (!icRow) return "";
+  const charged  = num(icRow["ICR Charged on Grant"]);
+  const totalIC  = num(icRow["Total Indirect Costs"]);
+  if (charged <= 0 || totalIC <= 0) return "";  // rate entered but no approved $ amount — hide panel
+  const approved = num(icRow["Approved ICR Rate"]);
+  const mtdc     = num(icRow["Sum Indirect Cost Base"]);
+  const hasIC    = charged > 0;
+  const stdCats = [
+    ["Salaries & Benefits", "Salaries Cost",        "Indirect – Salaries"],
+    ["Contract Services",   "Contract Cost",        "Indirect – Contract"],
+    ["Supplies",            "Supplies Cost",        "Indirect – Supplies"],
+    ["Travel",              "Travel Cost",          "Indirect – Travel"],
+    ["Other Operating",     "Other Operating Cost", "Indirect – Other Operating"],
+    ["Equipment",           "Equipment Cost",       null],
+  ];
+  const eeCats = [
+    ["EE OP Total",  "EE OP Total"],
+    ["EE DUI Total", "EE DUI Total"],
+    ["EE DD Total",  "EE DD Total"],
+    ["EE Equipment", "EE Equipment Total"],
+  ];
+  const hasEE = eeCats.some(([,col]) => num(icRow[col]) > 0);
+  const checkRow = (label, costVal, indAmt) => {
+    const indNum  = indAmt !== null ? num(indAmt) : null;
+    const inBase  = indNum !== null && indNum > 0;  // ✅ only when IC was actually applied
+    return `<tr style="border-bottom:1px solid var(--surface2)">
+      <td style="padding:8px 10px;font-size:13px;color:var(--text-secondary);font-weight:500">${label}</td>
+      <td style="text-align:center;padding:8px 10px">
+        ${inBase
+          ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;background:var(--green-bg);border:1px solid var(--green-border);border-radius:5px;font-size:13px">✅</span>`
+          : `<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;background:var(--surface2);border:1px solid var(--border);border-radius:5px;color:var(--text-faint);font-size:11px">—</span>`}
+      </td>
+      <td style="text-align:right;padding:8px 10px;font-family:'JetBrains Mono',monospace;font-size:11px;color:${indNum>0?'var(--green)':'var(--text-faint)'}">
+        ${indNum !== null ? (indNum > 0 ? fmt(indNum) : "—") : ""}
+      </td>
+    </tr>`;
+  };
+  const colHead = `<thead><tr>
+    <th style="padding:7px 10px;text-align:left;font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border)">Category</th>
+    <th style="padding:7px 10px;text-align:center;font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border)">In IC Base</th>
+    <th style="padding:7px 10px;text-align:right;font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border)">IC Amount</th>
+  </tr></thead>`;
+  return `
+    <div class="section-head">Indirect Cost</div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Indirect Cost Detail</div>
+        <div class="panel-sub">${str(icRow["Indirect Costs URL"]).startsWith("http")
+          ? `<a href="${esc(str(icRow["Landing Page URL"] || icRow["Indirect Costs URL"]))}"${viaAttrs(icRow["Indirect Costs URL"], icRow["Landing Page URL"])} target="_blank" rel="noopener" style="color:var(--accent);font-size:10px">View IC Document ↗</a>`
+          : "No link available"}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--border)">
+        <div class="fin-cell">
+          <div class="fin-label">ICR Charged on Grant</div>
+          <div class="fin-amount" style="font-size:26px">${charged > 0 ? charged.toFixed(2) + "%" : "—"}</div>
+          <div class="fin-sub">Rate applied to this grant</div>
+          ${hasIC ? `<span class="fin-pct pct-good" style="margin-top:6px">✅ Active</span>` : `<span class="fin-pct pct-na" style="margin-top:6px">⬜ No IC</span>`}
+        </div>
+        <div class="fin-cell">
+          <div class="fin-label">Approved ICR Rate (Org)</div>
+          <div class="fin-amount" style="font-size:26px;color:var(--text-secondary)">${approved > 0 ? approved.toFixed(2) + "%" : "—"}</div>
+          <div class="fin-sub">Organization's approved rate</div>
+        </div>
+        <div class="fin-cell">
+          <div class="fin-label">Total Indirect Costs</div>
+          <div class="fin-amount" style="font-size:22px">${totalIC > 0 ? fmt(totalIC) : "—"}</div>
+          <div class="fin-sub">Total approved IC budget</div>
+        </div>
+        <div class="fin-cell" style="border-right:none">
+          <div class="fin-label">IC Cost Base (MTDC)</div>
+          <div class="fin-amount" style="font-size:22px">${mtdc > 0 ? fmt(mtdc) : "—"}</div>
+          <div class="fin-sub">Sum of indirect cost base</div>
+        </div>
+      </div>
+      <div style="padding:14px 18px">
+        <div style="font-family:'Lexend',sans-serif;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px">Cost Categories — IC Applied</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 24px">
+          <table style="border-collapse:collapse;width:100%">
+            ${colHead}<tbody>
+              ${stdCats.slice(0,3).map(([label,costCol,indCol]) => checkRow(label, icRow[costCol], indCol ? icRow[indCol] : null)).join("")}
+            </tbody>
+          </table>
+          <table style="border-collapse:collapse;width:100%">
+            ${colHead}<tbody>
+              ${stdCats.slice(3).map(([label,costCol,indCol]) => checkRow(label, icRow[costCol], indCol ? icRow[indCol] : null)).join("")}
+              ${hasEE ? eeCats.map(([label,col]) => checkRow(label, icRow[col], null)).join("") : ""}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ─────────────────────────────────────────────────────
+// COMPLIANCE LOGIC
+// ─────────────────────────────────────────────────────
+function isLegacy(gn) {
+  const g = grants.find(r => r["Grant Number"] === gn);
+  return !!(g && g["legacy"] === true);
+}
+
+function isSupplemental(invNum) {
+  return str(invNum).split("-").some(s => s.toLowerCase() === "ext");
+}
+
+// A grant number mutates when amended; a row may carry the register's current name as `amended_number`.
+// Old GEARS used -A1/-A2, new GEARS a bare -1. Both are real amendments.
+function isAmendment(gn, row) {
+  if (row && str(row.amended_number).trim()) return true;
+  return /-(?:GR|LU|MU)\d+-A?\d+$/i.test(str(gn));   // a suffix after the agreement code only
+}
+
+function amendmentLabel(gn, row) {
+  const src = (row && str(row.amended_number).trim()) || str(gn);
+  const m = src.match(/-(?:GR|LU|MU)\d+-A?(\d+)$/i) || (row && str(row.amended_number).trim() ? src.match(/-A?(\d+)$/) : null);
+  return m ? "Amendment " + m[1] : null;
+}
+
+// ── Due dates: the pipeline's rule, the same one Summary / Organizations / Needs attention use.
+// Invoice due = the 7th of the month after the period; QTR due = the 7th after the quarter ends
+// (QTR5, the final report, is due like QTR4 and required unless Settings turns it off). Nothing is
+// due before Agreement Executed, and a
+// period that ended before execution is due 30 days after it. A document that exists carries the
+// pipeline's own `due` (which also applies the amendment-freeze rule); a month or quarter with no
+// document at all uses the base rule here. Legacy grants (no `executed`, no `due`) are never flagged.
+// still with the grantee (not submitted): in process, or sent back for modifications -- the same rank-0
+// rule as the pipeline (STATUS_RANK) and views/settings.js
+const IN_PROCESS = /in process|modifications required/i;
+const FY_MONTHS  = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"];
+const QTR_END    = {QTR1: 12, QTR2: 3, QTR3: 6, QTR4: 9, QTR5: 9};  // calendar month each quarter ends (QTR5 = final report, due as QTR4)
+// Required quarterly reports: QTR1–QTR4, plus the final report QTR5 unless Settings turns it off.
+const QTR_REQ    = S.scope.finalReport ? ["QTR1","QTR2","QTR3","QTR4","QTR5"] : ["QTR1","QTR2","QTR3","QTR4"];
+function isoDay(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(s)); return m ? new Date(+m[1], +m[2]-1, +m[3], 23, 59) : null; }
+function invMonth(r) { const p = str(r["Invoice Number"]).split("-"); return p.length >= 3 ? p[2] : ""; }
+function qtrOf(r)    { const p = str(r["QTR Number"]).split("-");     return p.length >= 2 ? p[1] : ""; }
+function periodEnd(fy, mon) { const i = FY_MONTHS.indexOf(mon); return new Date(i < 3 ? fy - 1 : fy, (i + 9) % 12 + 1, 0, 23, 59); }
+function quarterEnd(fy, q) { const em = QTR_END[q]; return new Date(em === 12 ? fy - 1 : fy, em, 0, 23, 59); }
+// `executed`: {at, frz} = Agreement Executed + amendment freezes; null = not executed yet (nothing due);
+// undefined = unknown (legacy / organization-level: ungated base rule).
+function execOf(row) {
+  if (!row || row["legacy"]) return undefined;
+  const at = row.executed ? isoDay(row.executed) : null;
+  return at ? {at, frz: GGM.rules.freezes(row.history || [])} : null;
+}
+// Due date for a period ending `end`, or null when nothing is due (not executed, or inside an open
+// amendment). Executed grants use the shared rule (GGM.rules.dueFor = the pipeline's _due).
+function baseDue(end, executed) {
+  if (!executed) return executed === null ? null : new Date(end.getFullYear(), end.getMonth() + 1, S.due.day, 23, 59);
+  const U = d => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const due = GGM.rules.dueFor(U(end), U(executed.at), executed.frz, S);
+  return due ? new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), 23, 59) : null;
+}
+function tier(due) {
+  if (today < due) return null;
+  const e = new Date(due); e.setDate(e.getDate() + S.due.warningDays);
+  const o = new Date(due); o.setDate(o.getDate() + S.due.escalationDays);
+  return today < e ? "WARNING" : today < o ? "ESCALATION" : "OVERDUE";
+}
+
+function calcSignal(gn, fy) {
+  if (!fy || !gn) return { level:"na", label:"—" };
+  const row = grants.find(r => r["Grant Number"] === gn);
+  const legacy = isLegacy(gn), executed = execOf(row);
+  const gInv = invoices.filter(r => r["Parent Grant Number"]===gn && !isSupplemental(r["Invoice Number"]));
+  const gQTR = qtrs.filter(r => r["Parent Grant Number"]===gn);
+  const invS = calcINVStatus(gInv, fy, legacy, executed);
+  const qtrS = calcQTRStatus(gQTR, fy, legacy, executed);
+  const invMiss = Object.values(invS).filter(v=>v!==null).length;
+  const qtrMiss = Object.values(qtrS).filter(v=>v!==null).length;
+  const invDue  = countDueMonths(fy, executed);
+  const qtrDue  = countDueQTRs(fy, executed);
+  const invSub  = countInvSub(gInv);
+  const qtrSub  = countQTRSub(gQTR);
+
+  if (legacy) {
+    const totalSub = invSub + qtrSub;
+    if (totalSub === 0 && (invDue > 0 || qtrDue > 0)) return {level:5, label:"SIGNAL 5"};
+    let score = Math.round(((1 - (qtrDue>0?qtrSub/qtrDue:1))*0.50 + (1 - (invDue>0?invSub/invDue:1))*0.50)*50);
+    score = Math.max(0, Math.min(100, score));
+    if (invMiss===0 && qtrMiss===0) return {level:0, label:"SIGNAL 0"};
+    if (score<=10) return {level:1, label:"SIGNAL 1"};
+    if (score<=25) return {level:2, label:"SIGNAL 2"};
+    return {level:3, label:"SIGNAL 3"};
+  }
+
+  const iRate = invDue > 0 ? Math.min(1, invSub/invDue) : 1;
+  const qRate = qtrDue > 0 ? Math.min(1, qtrSub/qtrDue) : 1;
+  const sg = S.signal;
+  let score = Math.round(((1-qRate)*sg.qtrWeight/100 + (1-iRate)*sg.invWeight/100)*100);
+  const consec = Object.values(qtrS).filter(v=>v!==null).length;
+  if (consec >= sg.repeatQtrMisses) score += sg.repeatPenalty;
+  if (invMiss===0 && qtrMiss===0) score -= sg.cleanBonus;
+  score = Math.max(0, Math.min(100, score));
+  if (invMiss===0 && qtrMiss===0) return {level:0, label:"SIGNAL 0"};   // nothing missing (incl. nothing due yet)
+  if (score<=sg.cut1)  return {level:1, label:"SIGNAL 1"};
+  if (score<=sg.cut2)  return {level:2, label:"SIGNAL 2"};
+  if (score<=sg.cut3)  return {level:3, label:"SIGNAL 3"};
+  if (score<=sg.cut4)  return {level:4, label:"SIGNAL 4"};
+  return {level:5, label:"SIGNAL 5"};
+}
+
+// Per month: null = not due yet, else WARNING (<7 days past due) / ESCALATION (<14) / OVERDUE.
+// A month is "submitted" once an invoice for it has left the grantee (any status but "in Process").
+function calcINVStatus(gInv, fy, legacy, executed) {
+  const s = {};
+  if (legacy) return s;
+  FY_MONTHS.forEach(m => {
+    const docs = gInv.filter(r => invMonth(r) === m && !isSupplemental(r["Invoice Number"]));
+    if (docs.some(r => !IN_PROCESS.test(str(r["Invoice Status"])))) return;
+    const own = docs.map(r => isoDay(r.due)).find(Boolean);        // the pipeline's due on an unsubmitted document
+    if (!own && !executed) return;                                  // nothing is due before Agreement Executed
+    const due = own || baseDue(periodEnd(fy, m), executed);
+    if (due) s[m] = tier(due);                                       // null: inside an open amendment
+  });
+  return s;
+}
+
+function calcQTRStatus(gQTR, fy, legacy, executed) {
+  const s = {};
+  if (legacy) return s;
+  QTR_REQ.forEach(q => {
+    const docs = gQTR.filter(r => qtrOf(r) === q);
+    if (docs.some(r => !IN_PROCESS.test(str(r["QTR Status"])))) return;
+    const own = docs.map(r => isoDay(r.due)).find(Boolean);
+    if (!own && !executed) return;
+    const due = own || baseDue(quarterEnd(fy, q), executed);
+    if (due) s[q] = tier(due);
+  });
+  return s;
+}
+
+// How many months / quarters of the FY are due so far under the base rule. `executed` null → 0
+// (not executed); undefined → ungated (legacy, or an organization-level figure).
+function dueMonthList(fy, executed) {
+  if (executed === null) return [];
+  return FY_MONTHS.filter(m => { const d = baseDue(periodEnd(fy, m), executed); return d && d <= today; });
+}
+function dueQtrList(fy, executed) {
+  if (executed === null) return [];
+  return QTR_REQ.filter(q => { const d = baseDue(quarterEnd(fy, q), executed); return d && d <= today; });
+}
+function countDueMonths(fy, executed) { return dueMonthList(fy, executed).length; }
+
+function countDueQTRs(fy, executed) { return dueQtrList(fy, executed).length; }
+
+function countInvSub(gInv) {
+  const clean = gInv.filter(r => !isSupplemental(r["Invoice Number"]) && !IN_PROCESS.test(str(r["Invoice Status"])));
+  return FY_MONTHS.filter(m => clean.some(r => invMonth(r) === m)).length;
+}
+
+function countQTRSub(gQTR) {
+  return QTR_REQ.filter(q => gQTR.some(r => qtrOf(r) === q && !IN_PROCESS.test(str(r["QTR Status"])))).length;
+}
+
+
+// ─────────────────────────────────────────────────────
+// UI HELPERS
+// ─────────────────────────────────────────────────────
+function exportPDF(gn) {
+  const btn = document.querySelector(".print-btn");
+  if (btn) { btn.textContent = "⏳ Generating…"; btn.disabled = true; }
+
+  const el = document.getElementById("view-detail");
+  const filename = (gn || "grant").replace(/\s+/g, "_") + ".pdf";
+
+  const opt = {
+    margin:      [10, 10, 10, 10],
+    filename:    filename,
+    image:       { type: "jpeg", quality: 0.95 },
+    html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false },
+    jsPDF:       { unit: "mm", format: "letter", orientation: "portrait" },
+    pagebreak:   { mode: ["css", "legacy"] }
+  };
+
+  // Temporarily force light styles on the element for PDF
+  const prevBg = el.style.background;
+  const prevColor = el.style.color;
+  el.style.background = "#ffffff";
+  el.style.color = "#000000";
+
+  // Hide print button during capture
+  if (btn) btn.style.display = "none";
+
+  // Say which rules produced the figures (this person's settings), for the length of the capture.
+  const stamp = document.createElement("div");
+  stamp.textContent = GGM.settings.stamp() + " · exported " + today.toLocaleDateString();
+  stamp.style.cssText = "font-size:11px;margin:0 0 8px;color:" + (GGM.settings.isCustom() ? "#B45309;font-weight:600" : "#64748B");
+  el.prepend(stamp);
+  const unstamp = () => stamp.remove();
+
+  html2pdf().set(opt).from(el).save().then(() => {
+    unstamp();
+    el.style.background = prevBg;
+    el.style.color = prevColor;
+    if (btn) { btn.style.display = ""; btn.textContent = "📄 Export PDF"; btn.disabled = false; }
+  }).catch(err => {
+    unstamp();
+    el.style.background = prevBg;
+    el.style.color = prevColor;
+    if (btn) { btn.style.display = ""; btn.textContent = "📄 Export PDF"; btn.disabled = false; }
+    alert("PDF error: " + err.message);
+  });
+}
+
+function navGrant(dir) {
+  const newIdx = navIdx + dir;
+  if (newIdx < 0 || newIdx >= navList.length) return;
+  showDetail(navList[newIdx], navList);
+  window.scrollTo(0, 0);
+}
+
+function showDetailFromOrg(gn) {
+  showDetail(gn, orgNavList);
+  window.scrollTo(0, 0);
+}
+
+function goList() {
+  document.getElementById("view-detail").style.display = "none";
+  document.getElementById("view-list").style.display   = "block";
+  document.getElementById("bc").style.display          = "none";
+  document.getElementById("hdr-title").textContent     = "Grant Directory";
+  window.scrollTo(0, 0);
+}
+
+function showList() {
+  document.getElementById("st-load").style.display    = "none";
+  document.getElementById("st-error").style.display   = "none";
+  document.getElementById("view-list").style.display  = "block";
+  document.getElementById("bc").style.display         = "none";
+}
+
+function showLoading(msg) {
+  document.getElementById("st-error").style.display  = "none";
+  document.getElementById("st-load").style.display   = "flex";
+  document.getElementById("st-load").querySelector(".state-sub").textContent = msg;
+}
+
+function showError(title, detail) {
+  document.getElementById("st-load").style.display  = "none";
+  document.getElementById("st-error").style.display = "flex";
+  document.getElementById("err-title").textContent  = title;
+  document.getElementById("err-detail").textContent = detail;
+  document.getElementById("hdr-meta").textContent   = "No data";
+}
+
+// GEARS lets only a grant's landing page be linked directly: a sub-form URL opens whatever document
+// the session last had open (vendor defect). So a missing sub-form link falls back to the landing
+// page, and says so; the form is one click from there.
+const VIA_LANDING = label => `${label}: not read from GEARS yet, so this opens the grant's landing page; ${label} is one click from there.`;
+// A GEARS form URL names the form, not the grant: it shows whatever document the session opened last.
+// So a form link opens the grant's landing page first (that selects the grant), then the form in the
+// same GEARS tab. The agreement PDF (GetFile) is linked directly.
+// A link carrying the grant's own opgGUID (captured once by the deep run, D-38) opens that grant from any
+// session, so it is a plain link; only the shared sidebar URL needs the landing page first.
+const isFormUrl = u => /\/DocumentFramework\/DocumentForm\?/i.test(str(u)) && !/[?&]opgGUID=/i.test(str(u));
+// GEARS switches the session to a grant only once it has answered that grant's landing page (2-5 s, measured);
+// a form opened earlier shows the grant viewed before. So the tab is parked on about:blank (readable from here),
+// sent to the landing page, and the form opens the moment the tab stops being readable: GEARS has answered.
+const FORM_WAIT_MS = 30000;
+const viaAttrs = (u, landing) => isFormUrl(u) && str(landing).startsWith("http") ? ` data-form="${esc(u)}" data-landing="${esc(str(landing))}"` : "";
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-form]"); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  const w = window.open("about:blank", "ggm_gears");   // one named GEARS tab, reused
+  if (!w) { window.open(a.dataset.landing, "_blank"); return; }   // popup blocked: the landing page at least
+  const readable = () => { try { return !!w.location.href; } catch (err) { return false; } };
+  const until = (test, then) => { const t0 = Date.now(), id = setInterval(() => {
+    if (w.closed) return clearInterval(id);
+    if (test()) { clearInterval(id); then(true); } else if (Date.now() - t0 > FORM_WAIT_MS) { clearInterval(id); then(false); } }, 150); };
+  until(readable, parked => {
+    w.location.href = a.dataset.landing;
+    if (parked) until(() => !readable(), answered => { if (answered) w.location.href = a.dataset.form; });   // else: landing page only, never a wrong form
+  });
+}, true);
+function lbtn(url, icon, tip, landing) {
+  let u = str(url);
+  if (!u.startsWith("http") && str(landing).startsWith("http")) { u = str(landing); tip = VIA_LANDING(tip); }
+  else if (viaAttrs(u, landing)) { const via = viaAttrs(u, landing);
+    return `<a class="lbtn" href="${esc(str(landing))}"${via} data-tip="${esc(tip)}: opens the grant, then the form">${icon}</a>`; }
+  if (!u.startsWith("http")) return `<span class="lbtn off">${icon}</span>`;
+  return `<a class="lbtn" href="${esc(u)}" target="_blank" rel="noopener" data-tip="${tip}" onclick="event.stopPropagation()">${icon}</a>`;
+}
+
+function heroLink(url, icon, label, landing) {
+  let u = str(url), tip = "";
+  if (!u.startsWith("http") && str(landing).startsWith("http")) { u = str(landing); tip = VIA_LANDING(label); }
+  if (!u.startsWith("http")) return `<span class="hero-link off">${icon} ${label}</span>`;
+  const via = viaAttrs(u, landing);
+  if (via) return `<a class="hero-link" href="${esc(str(landing))}"${via} title="Opens this grant in GEARS, then ${esc(label)} as soon as GEARS has opened the grant (usually 2-5 seconds)">${icon} ${label}</a>`;
+  return `<a class="hero-link" href="${esc(u)}" target="_blank" rel="noopener"${tip ? ` data-tip="${esc(tip)}" title="${esc(tip)}"` : ""}>${icon} ${label}${tip ? " ↗" : ""}</a>`;
+}
+
+// ─── LIFECYCLE ───────────────────────────────────────────────────────────────
+// Rendered from Status Report data: one row per status the grant passed through,
+// with days spent in each. Terminal statuses are shown but greyed and excluded
+// from the total -- a grant's CURRENT status accumulates days indefinitely, so
+// counting it measures elapsed time since execution, not process friction.
+const LC_TERMINAL = ["Agreement Executed", "Application Denied", "Amendment Request Cancelled"];
+
+function lifecycleSection(grant) {
+  const lc = grant && grant.lifecycle;
+  if (!lc || !Array.isArray(lc.stages) || !lc.stages.length) return "";
+  const stages = lc.stages;
+  const worst = Math.max(...stages.filter(s => !LC_TERMINAL.includes(s.status)).map(s => num(s.days) || 0), 1);
+  const rows = stages.map(s => {
+    const term = LC_TERMINAL.includes(s.status);
+    const d = num(s.days) || 0;
+    const pct = term ? 0 : Math.round((d / worst) * 100);
+    const cls = term ? "" : (d >= worst * 0.6 ? "hot" : (d >= worst * 0.25 ? "warm" : ""));
+    return `<div class="lc-row${term ? " terminal" : ""}">
+      <div class="lc-name" title="${esc(str(s.status))}">${esc(str(s.status))}</div>
+      <div class="lc-bar-wrap">${term ? "" : `<div class="lc-bar ${cls}" style="width:${pct}%"></div>`}</div>
+      <div class="lc-days">${d}d</div>
+    </div>`;
+  }).join("");
+  return `
+    <div class="section-head">Lifecycle</div>
+    <div class="panel">
+      <div class="fin-grid">
+        <div class="fin-cell"><div class="fin-label">Days to execution</div>
+          <div class="fin-amount">${num(lc.total_days) || 0}</div>
+          <div class="fin-sub">excludes current status</div></div>
+        <div class="fin-cell"><div class="fin-label">Current status</div>
+          <div class="fin-amount" style="font-size:14px">${esc(str(lc.current_status) || "—")}</div></div>
+        <div class="fin-cell"><div class="fin-label">Stages</div>
+          <div class="fin-amount">${num(lc.stage_count) || stages.length}</div></div>
+      </div>
+      <div class="lc-stages">${rows}</div>
+      <div class="lc-note">Days in each stage, from the vendor's Status Report. Sequence only — the source carries no calendar dates.</div>
+    </div>`;
+}
+
+// Who actually submitted this grant's invoices, which is not always the Financial
+// Officer of record. Rendered under Contacts; silent when there is nothing to say.
+function submitterBlock(grant) {
+  const subs = grant && grant.submitters;
+  if (!Array.isArray(subs) || !subs.length) return "";
+  const latest = subs[subs.length - 1];
+  const flag = grant.submitter_mismatch
+    ? `<span class="sub-flag">differs from FO of record</span>` : "";
+  const lines = subs.map(s =>
+    `<div class="sub-line">${esc(str(s.name))} — ${num(s.count) || 0} invoice(s), ${esc(str(s.first))} → ${esc(str(s.last))}</div>`
+  ).join("");
+  return `<div style="margin-top:10px">
+      <div class="contact-role">Submits invoices${flag}</div>
+      ${lines}
+    </div>`;
+}
+
+// Renders one contact. `c` is the per-grant contacts object from the Application
+// Status Report ({name, phone, email}); `fallbackName` is the flat field carried
+// on legacy old-GEARS grants, which have no contacts block and never will.
+// Phone and email are actionable links -- the point of the dashboard is to remove
+// click-navigation, and "who do I call about this grant" is the commonest question.
+function contactCard(role, c, fallbackName) {
+  const obj   = (c && typeof c === "object") ? c : {};
+  const name  = str(obj.name  || fallbackName || "").trim();
+  const phone = str(obj.phone || "").trim();
+  const email = str(obj.email || "").trim();
+  const telHref = phone.replace(/[^0-9+]/g, "");
+  return `<div class="contact-card">
+    <div class="contact-role">${esc(role)}</div>
+    <div class="contact-name">${esc(name || "—")}</div>
+    ${phone ? `<a class="contact-line" href="tel:${esc(telHref)}" data-tip="Call">☎ ${esc(phone)}</a>` : ""}
+    ${email ? `<a class="contact-line" href="mailto:${esc(email)}" data-tip="Email">✉ ${esc(email)}</a>` : ""}
+    ${(!phone && !email && name) ? `<div class="contact-none">no contact details on file</div>` : ""}
+  </div>`;
+}
+
+function fmt(n) {
+  if (n === null || n === undefined || isNaN(n)) return "—";
+  return new Intl.NumberFormat("en-US", { style:"currency", currency:"USD", minimumFractionDigits:2, maximumFractionDigits:2 }).format(n);
+}
+
+function num(v) {
+  if (v === null || v === undefined || v === "") return 0;
+  return parseFloat(str(v).replace(/[$,\s]/g,"")) || 0;
+}
+
+function str(v)  { return v===null||v===undefined ? "" : String(v); }
+function esc(s)  { return str(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+// For a value placed inside '...' in an inline onclick: JS-escape first (the browser decodes
+// HTML entities before the JS runs, so &#39; would still break "Sheriff's"), then HTML-escape.
+function jsArg(s) { return esc(str(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'")); }
+
+// ─────────────────────────────────────────────────────
+// FINANCIAL HELPERS — multi-EA sum
+// EE grants have 4 financial rows (OP/DUI/DD/Equipment), each with its own EA.
+// financial.find() returns only the first; we must sum ALL matching rows.
+// Join key is Document Name === full grant number (NOT Grant Number field,
+// which stores the short EA code like "GR1910").
+// ─────────────────────────────────────────────────────
+const FIN_MONTHS = ["October","November","December","January","February","March","April","May","June","July","August","September"];
+
+// Approved budget. `Apv Total` is the federal award and is the correct figure.
+// `Apv Program Total` includes the grantee's match, so it overstates the award —
+// but 48 FY25 EE grants have no `Apv Total` at all, and showing $0 for them would
+// look like a data failure. So we fall back, and report that we did: callers that
+// display the number must label it, rather than passing off match money as federal.
+function getApprovedBudget(grant) {
+  // schema-2 grants: the pipeline's award (agreement cumulative / approved federal / FAIN), never match-inclusive
+  if (grant.money) return { amount: grant.money.award || 0, matchInclusive: false };
+  const federal = num(grant["Apv Total"]);
+  if (federal > 0) return { amount: federal, matchInclusive: false };
+  const program = num(grant["Apv Program Total"]);
+  return { amount: program, matchInclusive: program > 0 };
+}
+
+function getFinancialRows(gn) {
+  const g = str(gn).trim();
+  return financial.filter(r => {
+    const dn  = str(r["Document Name"]).trim();
+    const rgn = str(r["Grant Number"]).trim();
+    // exact match on either field, OR Document Name starts with grant number + '-'
+    // (portal Financial Report appends a sequence suffix like -1 to some Document Names)
+    return dn === g || rgn === g || dn.startsWith(g + '-');
+  });
+}
+
+function getFinancialSummary(gn) {
+  // schema-2 grants: spent = federal share on the grant's submitted invoices, match = what the grantee reported
+  // on them (pipeline grant_money). The Financial Report is only a cross-check there (it double-counts
+  // some funding lines); its figure is used only where GEARS blocks the invoices, and says so.
+  const g = grants.find(r => str(r["Grant Number"]).trim() === str(gn).trim());
+  const mo = g && g.money;
+  if (mo && mo.claimed != null) {
+    const rows = getFinancialRows(gn);
+    if (mo.claimed_by_month) {
+      const synth = { EA: "" };
+      const MON3 = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"];
+      FIN_MONTHS.forEach((m, k) => { synth["Monthly " + m] = mo.claimed_by_month[MON3[k]] || 0; synth["Monthly " + m + " Match"] = 0; });
+      synth["Monthly Extra"] = mo.claimed_by_month.Ext || 0;
+      return { rows, synth, actTotal: mo.claimed, actMatch: mo.match_provided || 0, money: mo };
+    }
+    const fr = getFinancialSummaryFR(gn);
+    return { ...fr, actTotal: mo.claimed, actMatch: mo.match_provided || 0, money: mo };
+  }
+  // claimed unknown: GEARS blocks the invoices and the Financial Report has no row -- show unknown, never $0
+  if (mo) return { rows: getFinancialRows(gn), synth: null, actTotal: null, actMatch: null, money: mo };
+  return getFinancialSummaryFR(gn);
+}
+
+function getFinancialSummaryFR(gn) {
+  const rows = getFinancialRows(gn);
+  if (!rows.length) return { rows: [], synth: null, actTotal: 0, actMatch: 0 };
+  let actTotal = 0, actMatch = 0;
+  const synth = { ...rows[0] };
+  FIN_MONTHS.forEach(m => {
+    let mv = 0, mm = 0;
+    rows.forEach(r => {
+      mv += num(r["Monthly " + m] || r["Monthly" + m] || 0);
+      mm += num(r["Monthly " + m + " Match"] || r["Monthly" + m + "Match"] || 0);
+    });
+    synth["Monthly " + m] = mv;
+    synth["Monthly " + m + " Match"] = mm;
+    actTotal += mv;
+    actMatch += mm;
+  });
+  // Monthly Extra (the Ext invoice after September) is spending too: Total Monthly includes it.
+  let xv = 0, xm = 0;
+  rows.forEach(r => { xv += num(r["Monthly Extra"]); xm += num(r["Monthly Extra Match"]); });
+  synth["Monthly Extra"] = xv; synth["Monthly Extra Match"] = xm;
+  actTotal += xv; actMatch += xm;
+  return { rows, synth, actTotal, actMatch };
+}
+
+// ─────────────────────────────────────────────────────
+// GRANTEE INTELLIGENCE
+// ─────────────────────────────────────────────────────
+
+function showGI(orgName) {
+  const orgGrants = grants.filter(r => str(r["Organization"]) === orgName);
+  if (!orgGrants.length) return;
+
+  // FY list for toggle
+  const fyList = [...new Set(orgGrants.map(r => str(r["Sub Code"]||r["Year"])).filter(Boolean))].sort((a,b)=>b-a);
+
+  document.getElementById("bc").style.display = "flex";
+  document.getElementById("bc-text").textContent = orgName + " — Grantee Intelligence";
+  document.getElementById("hdr-title").textContent = "Grantee Intelligence";
+  document.getElementById("view-list").style.display   = "none";
+  document.getElementById("view-detail").style.display = "block";
+
+  giSelectedFYs      = [];
+  giSelectedPrograms = [];
+  giSortCol          = null;
+  giSortDir          = "asc";
+  renderGI(orgName, orgGrants, fyList, "");
+}
+
+// ─────────────────────────────────────────────────────
+// GRANTEE SCORE — single source of truth
+// ─────────────────────────────────────────────────────
+// This is the authoritative Grantee Score. Both the on-screen Grantee Intelligence
+// panel and the exported Word report derive their headline org score from here, so
+// the two cannot disagree.
+//
+// `scoredGrants` is the grant set being scored (the screen passes its filtered set,
+// the report passes the grants in the report selection). `allOrgGrants` is the org's
+// full grant list, used only for the cross-FY consistency dimension.
+function calcGranteeScore(orgName, scoredGrants, fyList, allOrgGrants) {
+  const filtered = scoredGrants;
+  const orgGrants = allOrgGrants || scoredGrants;
+  if (typeof fyList === "string") fyList = fyList.split(",").filter(Boolean);
+  fyList = fyList || [];
+
+  // ── SCORE CALCULATION ──────────────────────────────
+  // 1. Financial Utilization (25%) — avg budget used
+  // RULE: Current FY grants are excluded from utilization scoring because
+  // spending is distributed unevenly through the year — some spend in summer,
+  // some at year end. Only score past FY grants where the year is complete.
+  const currentFY = today.getMonth() >= 9 ? today.getFullYear() + 1 : today.getFullYear();
+  let finScores = [];
+  filtered.forEach(r => {
+    const gn  = str(r["Grant Number"]);
+    const fy  = parseInt(r["Sub Code"]||r["Year"]||0);
+    // Skip current FY — cannot penalize for incomplete spending year
+    if (fy >= currentFY) return;
+    const apv = getApprovedBudget(r).amount;
+    const { actTotal: actual } = getFinancialSummary(gn);
+    if (apv > 0 && actual > 0) {
+      finScores.push(Math.min(actual/apv, 1));
+    }
+  });
+  // Tiered scoring — not linear. Underspending below 85% is penalized progressively.
+  // Past FY only. Current FY and no-data cases default to neutral 0.75.
+  const sc = S.score;
+  const tieredUtil = pct => pct >= sc.util1/100 ? 1.0 : pct >= sc.util2/100 ? 0.80 : pct >= sc.util3/100 ? 0.50 : pct > 0 ? 0.20 : 0.0;
+  const rawFinUtil = finScores.length ? finScores.reduce((a,b)=>a+b,0)/finScores.length : null;
+  const finUtil = rawFinUtil !== null ? tieredUtil(rawFinUtil) : 0.75;
+
+  // 2. Invoice Compliance (15%) — on-time rate, new GEARS 75% weight, legacy 25%
+  let invSubNew=0, invDueNew=0, invSubLeg=0, invDueLeg=0;
+  filtered.forEach(r => {
+    const gn = str(r["Grant Number"]);
+    const fy = parseInt(r["Sub Code"]||r["Year"]||0);
+    const gInv = invoices.filter(i => i["Parent Grant Number"]===gn && !isSupplemental(i["Invoice Number"]) && !IN_PROCESS.test(str(i["Invoice Status"])));
+    if (r["legacy"]) { invSubLeg += countInvSub(gInv); invDueLeg += countDueMonths(fy, undefined); }
+    else             { invSubNew += countInvSub(gInv); invDueNew += countDueMonths(fy, execOf(r)); }
+  });
+  const invRateNew = invDueNew > 0 ? invSubNew/invDueNew : 1;
+  const invRateLeg = invDueLeg > 0 ? invSubLeg/invDueLeg : 1;
+  const invRate = invDueNew > 0 && invDueLeg > 0 ? invRateNew*sc.newWeight/100 + invRateLeg*(1 - sc.newWeight/100)
+                : invDueNew > 0 ? invRateNew : invRateLeg;
+
+  // 3. QTR Compliance (15%) — on-time rate, new GEARS 75% weight, legacy 25%
+  let qtrSubNew=0, qtrDueNew=0, qtrSubLeg=0, qtrDueLeg=0;
+  filtered.forEach(r => {
+    const gn = str(r["Grant Number"]);
+    const fy = parseInt(r["Sub Code"]||r["Year"]||0);
+    const gQTR = qtrs.filter(q => q["Parent Grant Number"]===gn);
+    if (r["legacy"]) { qtrSubLeg += countQTRSub(gQTR); qtrDueLeg += countDueQTRs(fy, undefined); }
+    else             { qtrSubNew += countQTRSub(gQTR); qtrDueNew += countDueQTRs(fy, execOf(r)); }
+  });
+  const qtrRateNew = qtrDueNew > 0 ? qtrSubNew/qtrDueNew : 1;
+  const qtrRateLeg = qtrDueLeg > 0 ? qtrSubLeg/qtrDueLeg : 1;
+  const qtrRate = qtrDueNew > 0 && qtrDueLeg > 0 ? qtrRateNew*sc.newWeight/100 + qtrRateLeg*(1 - sc.newWeight/100)
+                : qtrDueNew > 0 ? qtrRateNew : qtrRateLeg;
+
+  // 4. Program Consistency (10%) — financial utilization variance across FYs
+  let consistScore = 0.5;
+  if (fyList.length >= 2) {
+    const fyUtils = fyList.map(fy => {
+      const fyGrants = orgGrants.filter(r => str(r["Sub Code"]||r["Year"])===fy);
+      const utils = [];
+      fyGrants.forEach(r => {
+        const apv = getApprovedBudget(r).amount;
+        const { actTotal: actual } = getFinancialSummary(str(r["Grant Number"]));
+        if (apv > 0 && actual > 0) {
+          utils.push(actual/apv);
+        }
+      });
+      return utils.length ? utils.reduce((a,b)=>a+b,0)/utils.length : null;
+    }).filter(v => v !== null);
+    if (fyUtils.length >= 2) {
+      const avg = fyUtils.reduce((a,b)=>a+b,0)/fyUtils.length;
+      const variance = fyUtils.reduce((a,b) => a + Math.pow(b-avg,2), 0)/fyUtils.length;
+      // Low variance = high consistency. Max variance ~0.25 (0 to 1 range)
+      consistScore = Math.max(0, 1 - (variance / 0.25));
+    }
+  }
+
+  // 5. Grant Completion (20%)
+  // Definition: a grant is complete when all 12 mandatory invoices AND every required QTR
+  // report (QTR_REQ) have been submitted. The final report QTR5 is required by default;
+  // Settings can turn that off.
+  // EXT invoices are excluded — they are optional extension invoices.
+  // Current FY grants are excluded — impossible to be complete yet.
+  // If org has no past FY grants, neutral score 0.75.
+  const pastGrants = orgGrants.filter(r => parseInt(r["Sub Code"]||r["Year"]||0) < currentFY);
+  const totalGrants = orgGrants.length;
+  const completedGrants = pastGrants.filter(r => {
+    const gn = str(r["Grant Number"]);
+    const gInv = invoices.filter(i => i["Parent Grant Number"] === gn);
+    const gQtr = qtrs.filter(q => q["Parent Grant Number"] === gn);
+    // Count mandatory invoices (Oct-Sep, exclude EXT)
+    const MONTHS = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep"];
+    const invCount = MONTHS.filter(m => gInv.some(i => {
+      const p = str(i["Invoice Number"]).split("-");
+      return p.length >= 3 && p[2] === m && !IN_PROCESS.test(str(i["Invoice Status"]));
+    })).length;
+    // Count the required QTR reports (QTR_REQ: QTR1–QTR4, plus QTR5 when Settings requires the final report)
+    const QTRS = QTR_REQ;
+    const qtrCount = QTRS.filter(q => gQtr.some(r => {
+      const p = str(r["QTR Number"]).split("-");
+      return p.length >= 2 && p[1] === q && !IN_PROCESS.test(str(r["QTR Status"]));   // submitted only
+    })).length;
+    return invCount >= 12 && qtrCount >= QTRS.length;
+  }).length;
+  const completionRate = pastGrants.length > 0 ? completedGrants/pastGrants.length : 0.75;
+
+  // 6. SHSO Score (15%) — manual 1-10 from localStorage
+  const lsKey = "shso_score_" + orgName.replace(/\s+/g,"_");
+  const shsoRaw = Math.min(10, Math.max(0, parseFloat(localStorage.getItem(lsKey) || "0") || 0));   // 1-10 only
+  const shsoNorm = shsoRaw > 0 ? shsoRaw/10 : null; // null = not yet entered
+
+  // Composite score — if SHSO not entered, its weight is shared out across the other five in
+  // proportion to their own weights. `weights` holds the effective weights (fractions) used.
+  const base = {fin: sc.wFin, inv: sc.wInv, qtr: sc.wQtr, consist: sc.wConsist, complete: sc.wComplete};
+  const rest = Object.values(base).reduce((a, b) => a + b, 0);
+  // shared-out weights rounded to 4 places, as the original fixed coefficients were (0.2941, 0.1765, …)
+  const weights = Object.fromEntries(Object.entries(base).map(([k, w]) => [k, shsoNorm === null ? Math.round(w / rest * 1e4) / 1e4 : w / 100]));
+  weights.shso = shsoNorm === null ? 0 : sc.wShso / 100;
+  let composite = (finUtil*weights.fin + invRate*weights.inv + qtrRate*weights.qtr + consistScore*weights.consist
+                 + completionRate*weights.complete + (shsoNorm || 0)*weights.shso) * 100;
+  composite = Math.round(composite);
+
+  // Tier
+  const tier = composite >= sc.tier1 ? {label:"⭐ TIER 1 — Preferred Partner",   cls:"signal-0"}
+             : composite >= sc.tier2 ? {label:"✅ TIER 2 — Meets Expectations",    cls:"signal-1"}
+             : composite >= sc.tier3 ? {label:"⚠️ TIER 3 — Monitor Closely",       cls:"signal-2"}
+             :                         {label:"🚩 TIER 4 — At Risk",                cls:"signal-4"};
+
+  return { finUtil, invRate, qtrRate, consistScore, completionRate,
+           shsoNorm, shsoRaw, composite, tier, weights,
+           completedGrants, totalGrants, pastGrants, currentFY };
+}
+
+function renderGI(orgName, orgGrants, fyList, fyFilter) {
+  // Normalize fyList — may arrive as comma-separated string from inline onclick buttons
+  if (typeof fyList === "string") fyList = fyList.split(",").filter(Boolean);
+  const filtered = (() => {
+    let f = orgGrants;
+    if (giSelectedFYs.length)      f = f.filter(r => giSelectedFYs.includes(str(r["Sub Code"]||r["Year"])));
+    if (giSelectedPrograms.length) f = f.filter(r => giSelectedPrograms.includes(str(r["Grant Type"])));
+    return f;
+  })();
+
+  // Set org nav list for Next/Back navigation
+  orgNavList = filtered.map(r => r["Grant Number"]);
+
+  const {
+    finUtil, invRate, qtrRate, consistScore, completionRate,
+    shsoNorm, shsoRaw, composite, tier, completedGrants, totalGrants, weights
+  } = calcGranteeScore(orgName, filtered, fyList, orgGrants);
+  const wl = (label, w) => `${label} (${Math.round(w * 1000) / 10}%)`;
+
+
+  // Score bar helper
+  const scorebar = (pct, label, weight, colorClass) => {
+    const w = Math.round(pct*100);
+    const contrib = Math.round(pct * weight * 100);
+    return `<div style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <span style="font-family:'Lexend',sans-serif;font-size:11px;font-weight:600;color:var(--text-secondary)">${label}</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">${w}% · +${contrib}pts</span>
+      </div>
+      <div style="height:8px;background:var(--surface3);border-radius:4px;overflow:hidden">
+        <div style="height:100%;width:${w}%;border-radius:4px;background:${colorClass}"></div>
+      </div>
+    </div>`;
+  };
+
+  // Program types present on this org (for the Program filter row)
+  const programList = [...new Set(orgGrants.map(r => str(r["Grant Type"])).filter(Boolean))].sort();
+
+  const dv = document.getElementById("view-detail");
+  dv.innerHTML = `
+  <div class="detail">
+
+    <!-- HERO -->
+    <div class="hero-card">
+      <div>
+        <div class="hero-eyebrow">Grantee Intelligence Profile</div>
+        <div class="hero-title">${esc(orgName)}</div>
+        <div class="hero-meta" style="margin-top:8px">
+          <span class="badge badge-year">${orgGrants.length} Total Grants</span>
+          <span class="badge badge-year">${fyList.length} Fiscal Year(s)</span>
+          <span class="badge badge-year">${completedGrants} Completed</span>
+          ${[...new Set(orgGrants.map(r=>str(r["Grant Type"])).filter(Boolean))].map(t=>`<span class="badge badge-${t}">${t}</span>`).join("")}
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px">
+        <div style="text-align:center">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:52px;font-weight:700;color:var(--accent);line-height:1">${composite}</div>
+          <div style="font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted)">Grantee Score</div>
+        </div>
+        <span class="signal ${tier.cls}" style="font-size:11px">${tier.label}</span>
+      </div>
+    </div>
+
+    <!-- FY + PROGRAM FILTERS -->
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-family:'Lexend',sans-serif;font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;min-width:62px">View:</span>
+        <button onclick="giSelectedFYs=[];renderGI('${jsArg(orgName)}',orgGrantsCache,'${jsArg(fyList.join(","))}','')"
+          style="padding:5px 12px;border-radius:20px;border:1px solid ${giSelectedFYs.length===0?'var(--accent)':'var(--border)'};background:${giSelectedFYs.length===0?'var(--accent)':'white'};color:${giSelectedFYs.length===0?'white':'var(--text-secondary)'};font-size:12px;cursor:pointer;font-family:'Lexend',sans-serif;font-weight:600">
+          All Years
+        </button>
+        ${fyList.map(fy=>`<button onclick="(function(y){const i=giSelectedFYs.indexOf(y);if(i===-1)giSelectedFYs.push(y);else giSelectedFYs.splice(i,1);renderGI('${jsArg(orgName)}',orgGrantsCache,'${jsArg(fyList.join(","))}','');}('${jsArg(fy)}'))"
+          style="padding:5px 12px;border-radius:20px;border:1px solid ${giSelectedFYs.includes(fy)?'var(--accent)':'var(--border)'};background:${giSelectedFYs.includes(fy)?'var(--accent)':'white'};color:${giSelectedFYs.includes(fy)?'white':'var(--text-secondary)'};font-size:12px;cursor:pointer;font-family:'Lexend',sans-serif;font-weight:600">
+          FY${fy}
+        </button>`).join("")}
+      </div>
+      ${programList.length > 1 ? `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-family:'Lexend',sans-serif;font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;min-width:62px">Program:</span>
+        <button onclick="giSelectedPrograms=[];renderGI('${jsArg(orgName)}',orgGrantsCache,'${jsArg(fyList.join(","))}','')"
+          style="padding:5px 12px;border-radius:20px;border:1px solid ${giSelectedPrograms.length===0?'var(--accent)':'var(--border)'};background:${giSelectedPrograms.length===0?'var(--accent)':'white'};color:${giSelectedPrograms.length===0?'white':'var(--text-secondary)'};font-size:12px;cursor:pointer;font-family:'Lexend',sans-serif;font-weight:600">
+          All Programs
+        </button>
+        ${programList.map(pt=>`<button onclick="(function(p){const i=giSelectedPrograms.indexOf(p);if(i===-1)giSelectedPrograms.push(p);else giSelectedPrograms.splice(i,1);renderGI('${jsArg(orgName)}',orgGrantsCache,'${jsArg(fyList.join(","))}','');}('${jsArg(pt)}'))"
+          style="padding:5px 12px;border-radius:20px;border:1px solid ${giSelectedPrograms.includes(pt)?'var(--accent)':'var(--border)'};background:${giSelectedPrograms.includes(pt)?'var(--accent)':'white'};color:${giSelectedPrograms.includes(pt)?'white':'var(--text-secondary)'};font-size:12px;cursor:pointer;font-family:'Lexend',sans-serif;font-weight:600">
+          ${pt}
+        </button>`).join("")}
+      </div>` : ""}
+    </div>
+
+    <!-- SCORE BREAKDOWN + SHSO INPUT -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+
+      <!-- Score Breakdown -->
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Score Breakdown</div><div class="panel-sub">How the score is calculated</div></div>
+        <div style="padding:16px 18px">
+          ${scorebar(finUtil,    wl("Financial Utilization", weights.fin),     weights.fin,      "var(--accent)")}
+          ${scorebar(invRate,    wl("Invoice Compliance", weights.inv),        weights.inv,      "var(--green)")}
+          ${scorebar(qtrRate,    wl("QTR Compliance", weights.qtr),            weights.qtr,      "var(--green)")}
+          ${scorebar(consistScore, wl("Program Consistency", weights.consist), weights.consist,  "#7C3AED")}
+          ${scorebar(completionRate, wl("Grant Completion", weights.complete), weights.complete, "var(--amber)")}
+          ${shsoNorm !== null ? scorebar(shsoNorm, wl("SHSO Score", weights.shso), weights.shso, "var(--accent-hover)") : `
+          <div style="padding:10px;background:var(--amber-bg);border:1px solid var(--amber-border);border-radius:var(--radius);font-size:12px;color:var(--amber)">
+            ⚠️ SHSO Score not entered — weight redistributed automatically
+          </div>`}
+        </div>
+      </div>
+
+      <!-- SHSO Manual Score -->
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">SHSO Score</div><div class="panel-sub">Staff judgment · ${S.score.wShso}% weight · Saved in this browser</div></div>
+        <div style="padding:20px 18px;display:flex;flex-direction:column;gap:14px">
+          <div style="font-size:13px;color:var(--text-secondary);line-height:1.6">
+            Rate this organization based on qualitative factors: quality of reports, responsiveness, relationship history, and overall program management.
+          </div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <input type="number" id="shso-input" min="1" max="10" step="0.5"
+              value="${shsoRaw > 0 ? shsoRaw : ""}"
+              placeholder="1–10"
+              style="width:80px;padding:10px 12px;border:2px solid var(--border);border-radius:var(--radius);font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:600;color:var(--accent);text-align:center;outline:none"
+              onfocus="this.style.borderColor='var(--accent)'"
+              onblur="this.style.borderColor='var(--border)'"
+            />
+            <div style="font-size:12px;color:var(--text-muted)">out of 10</div>
+            <button onclick="saveSHSOScore('${jsArg(orgName)}','${jsArg(fyList.join(","))}',${!!fyFilter},'${jsArg(fyFilter)}')"
+              class="btn btn-primary" style="margin-left:auto">
+              Save Score
+            </button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button onclick="document.getElementById('shso-input').value=${n}"
+              style="width:36px;height:36px;border-radius:var(--radius);border:1px solid ${shsoRaw===n?'var(--accent)':'var(--border)'};background:${shsoRaw===n?'var(--accent)':'white'};color:${shsoRaw===n?'white':'var(--text-secondary)'};font-size:13px;font-weight:600;cursor:pointer;font-family:'JetBrains Mono',monospace">${n}</button>`).join("")}
+          </div>
+          <div id="shso-saved-msg" style="font-size:12px;color:var(--green);display:none">✅ Score saved</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- KEY METRICS ROW -->
+    <div class="section-head">Performance Summary</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)">
+      ${metricCell("Avg Budget Utilized", (finUtil*100).toFixed(1)+"%", "pct-"+pctTone(finUtil))}
+      ${metricCell("Invoice On-Time Rate", (invRate*100).toFixed(1)+"%", invRate>=0.9?"pct-good":invRate>=0.7?"pct-warn":"pct-risk")}
+      ${metricCell("QTR On-Time Rate", (qtrRate*100).toFixed(1)+"%", qtrRate>=0.9?"pct-good":qtrRate>=0.7?"pct-warn":"pct-risk")}
+      ${metricCell("Grant Completion", completedGrants+"/"+totalGrants, completionRate>=0.9?"pct-good":completionRate>=0.6?"pct-warn":"pct-risk", true)}
+    </div>
+
+    <!-- GRANT TABLE -->
+    <div class="section-head">Grant History</div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">All Grants — ${esc(orgName)}</div>
+        <div class="panel-sub">${filtered.length} grant(s) shown</div>
+      </div>
+      <table class="status-table" style="font-size:12.5px">
+        <thead><tr>
+          <th class="left no-sort">Grant Number</th>
+          <th data-gi-col="type"   onclick="giSort('type')"   class="${giSortCol==='type'   ?(giSortDir==='asc'?'sort-asc':'sort-desc'):''}">Type</th>
+          <th data-gi-col="fy"     onclick="giSort('fy')"     class="${giSortCol==='fy'     ?(giSortDir==='asc'?'sort-asc':'sort-desc'):''}">FY</th>
+          <th class="left no-sort">Project Title</th>
+          <th data-gi-col="status" onclick="giSort('status')" class="${giSortCol==='status' ?(giSortDir==='asc'?'sort-asc':'sort-desc'):''}">Status</th>
+          <th data-gi-col="budget" onclick="giSort('budget')" class="${giSortCol==='budget' ?(giSortDir==='asc'?'sort-asc':'sort-desc'):''}">Budget Used</th>
+          <th class="no-sort">Signal</th>
+          <th class="no-sort">Links</th>
+        </tr></thead>
+        <tbody id="gi-tbody"></tbody>
+      </table>
+    </div>
+
+  </div>`;
+
+  // Cache org grants for FY toggle buttons and renderGITable
+  window.orgGrantsCache = orgGrants;
+  renderGITable();
+}
+
+function renderGITable() {
+  const rows = (() => {
+    const base = (() => {
+      let f = window.orgGrantsCache;
+      if (giSelectedFYs.length)      f = f.filter(r => giSelectedFYs.includes(str(r["Sub Code"]||r["Year"])));
+      if (giSelectedPrograms.length) f = f.filter(r => giSelectedPrograms.includes(str(r["Grant Type"])));
+      return f;
+    })();
+    if (!giSortCol) return [...base];
+    return [...base].sort((a, b) => {
+      if (giSortCol === "type") {
+        const av = str(a["Grant Type"]).toLowerCase();
+        const bv = str(b["Grant Type"]).toLowerCase();
+        return giSortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      if (giSortCol === "fy") {
+        const av = parseInt(a["Sub Code"]||a["Year"]||0);
+        const bv = parseInt(b["Sub Code"]||b["Year"]||0);
+        return giSortDir === "asc" ? av - bv : bv - av;
+      }
+      if (giSortCol === "status") {
+        const av = str(a["Status"]).toLowerCase();
+        const bv = str(b["Status"]).toLowerCase();
+        return giSortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      if (giSortCol === "budget") {
+        const getPct = r => {
+          const apv = getApprovedBudget(r).amount;
+          const { actTotal } = getFinancialSummary(str(r["Grant Number"]));
+          return (apv > 0 && actTotal > 0) ? actTotal / apv : null;
+        };
+        const av = getPct(a), bv = getPct(b);
+        if (av === null && bv === null) return 0;
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        return giSortDir === "asc" ? av - bv : bv - av;
+      }
+      return 0;
+    });
+  })();
+
+  document.getElementById("gi-tbody").innerHTML = rows.map(r => {
+    const gn  = str(r["Grant Number"]);
+    const fy  = parseInt(r["Sub Code"]||r["Year"]||0);
+    const sig = calcSignal(gn, fy);
+    const apv = getApprovedBudget(r).amount;
+    const { actTotal: actual } = getFinancialSummary(gn);
+    const pctUsed = (apv > 0 && actual > 0) ? actual/apv : null;
+    return `<tr onclick="showDetailFromOrg('${jsArg(gn)}')" style="cursor:pointer">
+      <td class="left"><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);font-weight:500">${esc(gn)}</span></td>
+      <td><span class="badge badge-${esc(str(r["Grant Type"]))}">${esc(str(r["Grant Type"])||"—")}</span></td>
+      <td><span class="badge badge-year">FY${fy}</span></td>
+      <td class="left" style="color:var(--text-secondary);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(str(r["Project Title"])||"—")}</td>
+      <td style="font-size:11px;color:var(--text-muted)">${esc(str(r["Status"])||"—")}</td>
+      <td style="text-align:center">
+        ${pctUsed !== null
+          ? `<span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${({good:'var(--green)',warn:'var(--amber)',risk:'var(--red)'})[pctTone(pctUsed)]};font-weight:600">${(pctUsed*100).toFixed(1)}%</span>`
+          : `<span class="status-null">—</span>`}
+      </td>
+      <td><span class="signal signal-${sig.level}" style="font-size:10px">${sig.label}</span></td>
+      <td>
+        <div class="link-row">
+          ${lbtn(r["Landing Page URL"],    "🏠","Landing Page")}
+          ${lbtn(r["Grant Agreement URL"], "📄","Agreement", r["Landing Page URL"])}
+        </div>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function giSort(col) {
+  if (giSortCol === col) giSortDir = giSortDir === "asc" ? "desc" : "asc";
+  else { giSortCol = col; giSortDir = "asc"; }
+  document.querySelectorAll("th[data-gi-col]").forEach(th => {
+    th.classList.remove("sort-asc", "sort-desc");
+    if (th.dataset.giCol === col) th.classList.add(giSortDir === "asc" ? "sort-asc" : "sort-desc");
+  });
+  renderGITable();
+}
+
+function metricCell(label, value, pctClass, last) {
+  return `<div class="fin-cell" ${last?"style='border-right:none'":""}>
+    <div class="fin-label">${label}</div>
+    <div class="fin-amount" style="font-size:26px">${value}</div>
+    <span class="fin-pct ${pctClass}" style="margin-top:6px">${pctClass==="pct-good"?"✅ Strong":pctClass==="pct-warn"?"⚠️ Watch":"🚩 At Risk"}</span>
+  </div>`;
+}
+
+function saveSHSOScore(orgName, fyListStr, hasFyFilter, fyFilter) {
+  const val = parseFloat(document.getElementById("shso-input").value);
+  if (isNaN(val) || val < 1 || val > 10) {
+    alert("Please enter a number between 1 and 10");
+    return;
+  }
+  const lsKey = "shso_score_" + orgName.replace(/\s+/g,"_");
+  localStorage.setItem(lsKey, val);
+  const msg = document.getElementById("shso-saved-msg");
+  msg.style.display = "block";
+  setTimeout(() => msg.style.display="none", 2000);
+  // Re-render to update score
+  const fyList = fyListStr.split(",");
+  const orgGrants = grants.filter(r => str(r["Organization"]) === orgName);
+  renderGI(orgName, orgGrants, fyList, fyFilter);
+}
+
+
+// ─────────────────────────────────────────────────────
+// SUPERVISOR REPORT PANEL (DRE + EE only)
+// Joins via: supervisors[Document Name] = Invoice Number
+// One row per invoice (monthly). Collapsed by default.
+// ─────────────────────────────────────────────────────
+function supervisorPanel(grantNumber, grantType) {
+  const type = str(grantType).toUpperCase();
+  if (type !== "DRE" && type !== "EE") return "";
+
+  // Find all supervisor rows for this grant by matching Document Name to invoice numbers
+  const grantInvNums = invoices
+    .filter(i => i["Parent Grant Number"] === grantNumber)
+    .map(i => str(i["Invoice Number"]));
+
+  const rows = supervisors.filter(r => grantInvNums.includes(str(r["Document Name"])));
+  if (!rows.length) return "";
+
+  // Month order — mandatory 12 months + EXT
+  const MONTH_ORDER = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Ext"];
+
+  // Extract month from Document Name (Invoice Number) position {2}
+  const getMonth = doc => {
+    const p = str(doc).split("-");
+    return p.length >= 3 ? p[2] : "";
+  };
+
+  // ── AGGREGATE rows by month — sum all numeric columns per month ──────────
+  // This fixes the OCT OCT OCT issue when multiple supervisor reports exist
+  // for the same month (e.g. multiple grants at same org, or amended reports)
+  const ALL_COLS = [
+    "Hours Patrolled","Vehicles Stopped","Warnings","Total Mileage","Total Hours",
+    "Child Passenger Violations","Safety Belt Violations","Speeding Violations",
+    "Portable Electronic Device Violations","OSC Violations","Other Traffic Violations",
+    "Excessive Speed Arrests","DLS Arrests","Other Arrests","Processing Hours for Above",
+    "Number of Checkpoints","Hours at Checkpoint",
+    "DUI Arrests Patrol (Alcohol)","DUI Arrests Patrol (Drugs)","DUI Arrests Patrol (Drugs & Alochol)",
+    "DUI Arrests - CP (Alcohol)","DUI Arrests - CP (Drugs)","DUI Arrests - CP (Drugs & Alcohol)",
+    "Hand Held Tests","Evidentiary Tests",".02 Violations","DUI Processing Hours",
+    "DRE Evaluations","Saliva Roadside Swab Testing","DRE Processing Hours",
+    "Briefing/Scheduling/Paperwork","Travel Time","Hours at Assists and Crashes",
+    "Court Hours","Other Hours","Salaries Cost"
+  ];
+
+  // Build month-aggregated map
+  const monthMap = {};
+  rows.forEach(r => {
+    const m = getMonth(r["Document Name"]);
+    if (!m) return;
+    if (!monthMap[m]) { monthMap[m] = {}; ALL_COLS.forEach(c => monthMap[m][c] = 0); }
+    ALL_COLS.forEach(c => { monthMap[m][c] += parseFloat(r[c])||0; });
+  });
+
+  // Active months in order (only months with data)
+  const activeMonths = MONTH_ORDER.filter(m => monthMap[m]);
+  // Use aggregated rows for display — one entry per month
+  const aggRows = activeMonths.map(m => ({ ...monthMap[m], _month: m }));
+
+  // Sum across all months
+  const total = col => aggRows.reduce((a,r) => a + (r[col]||0), 0);
+
+  // EE-specific: only show these groups (no DRE-specific content)
+  // DRE-specific: different hero KPIs and includes dreGroup
+  const isDRE = type === "DRE";
+
+  // ── METRIC GROUPS ─────────────────────────────────────────────────────────
+  // EE focus metrics — exactly as specified
+  const patrolGroup = [
+    ["Hours Patrolled",          "Hours Patrolled"],
+    ["Vehicles Stopped",         "Vehicles Stopped"],
+    ["Warnings",                 "Warnings"],
+    ["Total Mileage",            "Total Mileage"],
+    ["Total Hours",              "Total Hours"],
+  ];
+
+  const violationsGroup = [
+    ["Child Passenger",          "Child Passenger Violations"],
+    ["Safety Belt",              "Safety Belt Violations"],
+    ["Speeding",                 "Speeding Violations"],
+    ["Electronic Device",        "Portable Electronic Device Violations"],
+    ["OSC Violations",           "OSC Violations"],
+    ["Other Traffic",            "Other Traffic Violations"],
+  ];
+
+  const arrestsGroup = [
+    ["Excessive Speed",          "Excessive Speed Arrests"],
+    ["DLS (License Suspended)",  "DLS Arrests"],
+    ["Other Arrests",            "Other Arrests"],
+  ];
+
+  const duiPatrolGroup = [
+    ["DUI Patrol — Alcohol",     "DUI Arrests Patrol (Alcohol)"],
+    ["DUI Patrol — Drugs",       "DUI Arrests Patrol (Drugs)"],
+    ["DUI Patrol — Drugs & Alc", "DUI Arrests Patrol (Drugs & Alochol)"],
+  ];
+
+  const checkpointGroup = [
+    ["Checkpoints",              "Number of Checkpoints"],
+    ["Hours at Checkpoint",      "Hours at Checkpoint"],
+    ["CP DUI — Alcohol",         "DUI Arrests - CP (Alcohol)"],
+    ["CP DUI — Drugs",           "DUI Arrests - CP (Drugs)"],
+    ["CP DUI — Drugs & Alc",     "DUI Arrests - CP (Drugs & Alcohol)"],
+  ];
+
+  // DRE-specific group — only rendered for DRE grants
+  const dreGroup = [
+    ["DRE Evaluations",          "DRE Evaluations"],
+    ["Saliva Swab Testing",      "Saliva Roadside Swab Testing"],
+    ["Hand Held Tests",          "Hand Held Tests"],
+    ["Evidentiary Tests",        "Evidentiary Tests"],
+    [".02 Violations",           ".02 Violations"],
+  ];
+
+  // Hours breakdown — DRE-specific columns only shown for DRE
+  const hoursGroup = isDRE ? [
+    ["DRE Processing",           "DRE Processing Hours"],
+    ["DUI Processing",           "DUI Processing Hours"],
+    ["Briefing/Paperwork",       "Briefing/Scheduling/Paperwork"],
+    ["Travel Time",              "Travel Time"],
+    ["Assists & Crashes",        "Hours at Assists and Crashes"],
+    ["Court Hours",              "Court Hours"],
+    ["Other Hours",              "Other Hours"],
+  ] : [
+    ["Processing Hours",         "Processing Hours for Above"],
+    ["DUI Processing",           "DUI Processing Hours"],
+    ["Briefing/Paperwork",       "Briefing/Scheduling/Paperwork"],
+    ["Travel Time",              "Travel Time"],
+    ["Assists & Crashes",        "Hours at Assists and Crashes"],
+    ["Court Hours",              "Court Hours"],
+    ["Other Hours",              "Other Hours"],
+  ];
+
+  const hasCheckpoints = total("Number of Checkpoints") > 0 || total("Hours at Checkpoint") > 0;
+
+  // Hero KPIs — differ by program type
+  const hoursP      = total("Hours Patrolled");
+  const vehs        = total("Vehicles Stopped");
+  const totalDUI    = total("DUI Arrests Patrol (Alcohol)") + total("DUI Arrests Patrol (Drugs)") + total("DUI Arrests Patrol (Drugs & Alochol)") +
+                      total("DUI Arrests - CP (Alcohol)") + total("DUI Arrests - CP (Drugs)") + total("DUI Arrests - CP (Drugs & Alcohol)");
+  const totalArrests = total("Excessive Speed Arrests") + total("DLS Arrests") + total("Other Arrests") + totalDUI;
+  const eeRatio     = hoursP > 0 ? (totalArrests / hoursP).toFixed(2) : "—";
+  // DRE-specific: program hours = DRE Processing + Briefing + Travel + Other
+  const dreEvals    = total("DRE Evaluations");
+  const dreProcess  = total("DRE Processing Hours");
+  const dreBriefing = total("Briefing/Scheduling/Paperwork");
+  const dreTravel   = total("Travel Time");
+  const dreOther    = total("Other Hours");
+  const dreProgHrs  = dreProcess + dreBriefing + dreTravel + dreOther;
+
+  // SVG sparkline — uses aggregated monthly data
+  const sparkline = col => {
+    const vals = aggRows.map(r => r[col]||0);
+    if (vals.every(v=>v===0)) return '<span style="color:var(--text-faint);font-size:10px">—</span>';
+    const max = Math.max(...vals, 1);
+    const w = 60, h = 20;
+    const pts = vals.map((v,i) => `${Math.round(i*(w/(vals.length-1||1)))},${Math.round(h - (v/max)*(h-2))}`).join(" ");
+    return `<svg width="${w}" height="${h}" style="display:inline-block;vertical-align:middle"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  };
+
+  // Month column headers — one per aggregated month
+  const mhdrs = activeMonths.map(m => `<th style="padding:6px 8px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);border-bottom:1px solid var(--border);white-space:nowrap">${m}</th>`).join("");
+  const colHeaders = `<thead><tr>
+    <th style="padding:6px 10px;text-align:left;font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border)">Metric</th>
+    ${mhdrs}
+    <th style="padding:6px 8px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);border-bottom:1px solid var(--border);background:var(--surface2)">YTD</th>
+    <th style="padding:6px 8px;text-align:center;font-family:'Lexend',sans-serif;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border)">Trend</th>
+  </tr></thead>`;
+
+  // Build a metric row — uses aggregated month data (one column per month)
+  const mrow = (label, col) => {
+    const tot = total(col);
+    if (tot === 0) return "";
+    const cells = aggRows.map(r => {
+      const v = r[col]||0;
+      return `<td style="padding:6px 8px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:11px;color:${v>0?'var(--text)':'var(--text-faint)'}">${v>0?v.toLocaleString():"—"}</td>`;
+    }).join("");
+    return `<tr style="border-bottom:1px solid var(--surface2)">
+      <td style="padding:6px 10px;font-size:12.5px;color:var(--text-secondary);font-weight:500;white-space:nowrap">${label}</td>
+      ${cells}
+      <td style="padding:6px 8px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:var(--accent);background:var(--surface2)">${tot>0?tot.toLocaleString():"—"}</td>
+      <td style="padding:6px 8px;text-align:center">${sparkline(col)}</td>
+    </tr>`;
+  };
+
+  // Section block
+  const section = (title, group) => {
+    const rowsHtml = group.map(([label,col]) => mrow(label,col)).join("");
+    if (!rowsHtml.trim()) return "";
+    return `
+      <tr><td colspan="${aggRows.length+3}" style="padding:8px 10px 4px;background:var(--surface2);font-family:'Lexend',sans-serif;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted)">${title}</td></tr>
+      ${rowsHtml}`;
+  };
+
+  const uid = "sup_" + grantNumber.replace(/[^a-z0-9]/gi,"_");
+
+  return `
+    <div class="section-head">Enforcement Activity <span style="font-size:10px;color:var(--text-faint);font-weight:400;text-transform:none;letter-spacing:0">${type} · ${rows.length} monthly report(s)</span></div>
+    <div class="panel">
+      <div class="panel-head" style="cursor:pointer" onclick="document.getElementById('${uid}').style.display=document.getElementById('${uid}').style.display==='none'?'block':'none';this.querySelector('.sup-toggle').textContent=document.getElementById('${uid}').style.display==='none'?'▶ Show breakdown':'▼ Hide breakdown'">
+        <div class="panel-title">Supervisor Report Summary</div>
+        <div class="panel-sub"><span class="sup-toggle">▶ Show breakdown</span></div>
+      </div>
+
+      <!-- HERO KPIS — always visible, different layout for DRE vs EE -->
+      ${isDRE ? `
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--border)">
+        <div class="fin-cell"><div class="fin-label">DRE Evaluations</div><div class="fin-amount" style="font-size:24px;color:var(--accent)">${dreEvals.toLocaleString()}</div><div class="fin-sub">Primary output YTD</div></div>
+        <div class="fin-cell"><div class="fin-label">Program Hours</div><div class="fin-amount" style="font-size:24px">${dreProgHrs.toLocaleString()}</div><div class="fin-sub">Process + Brief + Travel + Other</div></div>
+        <div class="fin-cell"><div class="fin-label">DRE Processing Hours</div><div class="fin-amount" style="font-size:24px">${dreProcess.toLocaleString()}</div><div class="fin-sub">YTD total</div></div>
+        <div class="fin-cell"><div class="fin-label">Total Mileage</div><div class="fin-amount" style="font-size:24px">${total("Total Mileage").toLocaleString()}</div><div class="fin-sub">YTD total</div></div>
+        <div class="fin-cell" style="border-right:none">
+          <div class="fin-label">Program Hours Breakdown</div>
+          <div style="display:flex;flex-direction:column;gap:2px;margin-top:4px">
+            <div style="font-size:11px;color:var(--text-secondary)">Processing: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${dreProcess.toLocaleString()}</span></div>
+            <div style="font-size:11px;color:var(--text-secondary)">Briefing: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${dreBriefing.toLocaleString()}</span></div>
+            <div style="font-size:11px;color:var(--text-secondary)">Travel: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${dreTravel.toLocaleString()}</span></div>
+            <div style="font-size:11px;color:var(--text-secondary)">Other: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${dreOther.toLocaleString()}</span></div>
+          </div>
+        </div>
+      </div>` : `
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--border)">
+        <div class="fin-cell"><div class="fin-label">Hours Patrolled</div><div class="fin-amount" style="font-size:24px">${hoursP.toLocaleString()}</div><div class="fin-sub">YTD total</div></div>
+        <div class="fin-cell"><div class="fin-label">Vehicles Stopped</div><div class="fin-amount" style="font-size:24px">${vehs.toLocaleString()}</div><div class="fin-sub">YTD total</div></div>
+        <div class="fin-cell"><div class="fin-label">Total DUI Arrests</div><div class="fin-amount" style="font-size:24px;color:var(--red)">${totalDUI.toLocaleString()}</div><div class="fin-sub">Patrol + Checkpoint</div></div>
+        <div class="fin-cell"><div class="fin-label">Total Arrests</div><div class="fin-amount" style="font-size:24px">${totalArrests.toLocaleString()}</div><div class="fin-sub">All types YTD</div></div>
+        <div class="fin-cell" style="border-right:none"><div class="fin-label">Arrests / Hour</div><div class="fin-amount" style="font-size:24px;color:var(--accent)">${eeRatio}</div><div class="fin-sub">Efficiency ratio</div></div>
+      </div>`}
+
+      <!-- MONTHLY DETAIL — collapsed -->
+      <div id="${uid}" style="display:none;overflow-x:auto">
+        <table style="border-collapse:collapse;width:100%;min-width:600px;font-size:12px">
+          ${colHeaders}
+          <tbody>
+            ${section("Patrol Activity",     patrolGroup)}
+            ${section("Traffic Violations",  violationsGroup)}
+            ${section("Arrests",             arrestsGroup)}
+            ${section("DUI — Patrol",        duiPatrolGroup)}
+            ${hasCheckpoints ? section("Checkpoints", checkpointGroup) : ""}
+            ${isDRE ? section("DRE Specific", dreGroup) : ""}
+            ${section("Hours Breakdown",     hoursGroup)}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ─────────────────────────────────────────────────────
+// REPORT GENERATOR
+// Generates a Word (.docx) report for selected grant
+// types and fiscal years from the loaded dashboard data.
+// ─────────────────────────────────────────────────────
+
+let _rpOpen = false, _rpTypes = [], _rpYears = [];
+
+function toggleReportPanel() {
+  _rpOpen = !_rpOpen;
+  const panel = document.getElementById('rp');
+  if (!panel) return;
+  panel.style.display = _rpOpen ? 'block' : 'none';
+  if (_rpOpen && !panel.dataset.init) { rpInit(); panel.dataset.init = '1'; }
+}
+
+function rpInit() {
+  const activeGrants = grants.filter(r => !r['legacy']);
+  const types = [...new Set(activeGrants.map(r => str(r['Grant Type'])).filter(Boolean))].sort();
+  const years = [...new Set(activeGrants.map(r => str(r['Sub Code']||r['Year'])).filter(Boolean))].sort((a,b) => b-a);
+  _rpTypes = [...types];
+  _rpYears = years.length ? [years[0]] : [];
+  document.getElementById('rp-types').innerHTML = types.map(t =>
+    `<button class="rp-chip rp-on" data-v="${esc(t)}" onclick="rpChip(this,'t')">${esc(t)}</button>`
+  ).join('');
+  document.getElementById('rp-years').innerHTML = years.map((y,i) =>
+    `<button class="rp-chip ${i===0?'rp-on':''}" data-v="${esc(y)}" onclick="rpChip(this,'y')">FY${esc(y)}</button>`
+  ).join('');
+  rpEstimate();
+}
+
+function rpChip(btn, kind) {
+  const v = btn.dataset.v, arr = kind==='t' ? _rpTypes : _rpYears;
+  const i = arr.indexOf(v);
+  if (i>=0) arr.splice(i,1); else arr.push(v);
+  btn.classList.toggle('rp-on', arr.includes(v));
+  rpEstimate();
+}
+
+function rpEstimate() {
+  const el = document.getElementById('rp-est'), gb = document.getElementById('rp-go');
+  if (!el) return;
+  const sel = grants.filter(r => !r['legacy'] && _rpTypes.includes(str(r['Grant Type'])) && _rpYears.includes(str(r['Sub Code']||r['Year'])));
+  const orgs = new Set(sel.map(r => str(r['Organization']))).size;
+  el.textContent = `${orgs} org${orgs!==1?'s':''} · ${sel.length} grant${sel.length!==1?'s':''}`;
+  if (gb) gb.disabled = _rpTypes.length===0 || _rpYears.length===0;
+}
+
+// ── Scoring ──────────────────────────────────────────
+
+function rpFinScore(utilPace, hasFin, isCurrent) {
+  if (!hasFin || utilPace == null) return { s:5.0, n:'No financial data' };
+  const p = utilPace * 100;
+  if (!isCurrent) {
+    if (p>100) return {s:3.0, n:'Over-budget'};
+    if (p>=90)  return {s:10.0,n:'Excellent — fully utilized'};
+    if (p>=80)  return {s:9.0, n:'Strong — 80–89%'};
+    if (p>=70)  return {s:7.5, n:'Good — 70–79%'};
+    if (p>=60)  return {s:6.0, n:'Moderate — 60–69%'};
+    if (p>=50)  return {s:5.0, n:'Low — 50–59%'};
+    if (p>=35)  return {s:3.5, n:'Very low — 35–49%'};
+    return {s:2.0, n:'Critical — under 35%'};
+  } else {
+    if (p>120)  return {s:3.5, n:'Well over pace — budget risk'};
+    if (p>110)  return {s:5.0, n:'Ahead of pace'};
+    if (p>=85)  return {s:10.0,n:'On pace'};
+    if (p>=70)  return {s:8.5, n:'Slightly under pace'};
+    if (p>=55)  return {s:7.0, n:'Moderately under pace'};
+    if (p>=35)  return {s:5.5, n:'Significantly under pace'};
+    return {s:3.0, n:'Very low — stalled?'};
+  }
+}
+
+// Organization metrics for one FY. Every rate is counted per GRANT and summed (grant-months and
+// grant-quarters), so one grant's missing invoice is never hidden by another grant's submission.
+// Each grant's own due dates apply (execution date, amendment freeze; views/settings.js), and the
+// required reports follow Settings (QTR1–QTR4, plus the final QTR5 when it is required).
+function rpOrgMetrics(orgGrants, fyStr) {
+  const fyNum = parseInt(fyStr);
+  const curFY = today.getMonth()>=9 ? today.getFullYear()+1 : today.getFullYear();
+  const isCurrent = fyNum >= curFY;
+  const monthOf = r => { const p = str(r['Invoice Number']).split('-'); return p.length >= 3 ? p[2] : ''; };
+
+  let apvTotal=0, expTotal=0, expPace=0, hasFin=false, nDueM=0, nDueQ=0;
+  const invDone=[], invMiss=[], qtrDone=[], qtrMiss=[];
+  const grantList = [];
+  const grantDetails = [];
+
+  orgGrants.forEach(g => {
+    const gn = str(g['Grant Number']), tag = gn.split('-').pop();
+    const ex = execOf(g);
+    const dueMo = dueMonthList(fyNum, ex), dueQs = dueQtrList(fyNum, ex);
+    const gInv = invoices.filter(r => r['Parent Grant Number']===gn && !isSupplemental(r['Invoice Number']) && !IN_PROCESS.test(str(r['Invoice Status'])));
+    const gQTR = qtrs.filter(r => r['Parent Grant Number']===gn && !IN_PROCESS.test(str(r['QTR Status'])));
+    const gInvSub = new Set(gInv.map(monthOf)), gQtrSub = new Set(gQTR.map(qtrOf));
+    const apv = getApprovedBudget(g).amount;
+    const {actTotal, synth} = getFinancialSummary(gn);
+    apvTotal += apv; expTotal += actTotal; if (synth) hasFin = true;
+    grantList.push({gn, title:str(g['Project Title']), apv});
+
+    const gInvDone = dueMo.filter(m => gInvSub.has(m)), gInvMiss = dueMo.filter(m => !gInvSub.has(m));
+    const gQtrDone = dueQs.filter(q => gQtrSub.has(q)), gQtrMiss = dueQs.filter(q => !gQtrSub.has(q));
+    const gInvRate = dueMo.length ? gInvDone.length/dueMo.length : 1;
+    const gQtrRate = dueQs.length ? gQtrDone.length/dueQs.length : 1;
+    const gExpPace = isCurrent ? (dueMo.length/12)*apv : apv;
+    const gUtilPace = gExpPace>0 ? actTotal/gExpPace : null;
+    const {s:gFinS, n:gFinNote} = rpFinScore(gUtilPace, !!synth, isCurrent);
+    const gFyScore = Math.round(Math.max(1, Math.min(10, (gInvRate*10*S.report.wInv/100)+(gQtrRate*10*S.report.wQtr/100)+(gFinS*S.report.wFin/100)))*10)/10;
+    const ext = invoices.filter(r => r['Parent Grant Number']===gn && isSupplemental(r['Invoice Number'])).length;   // optional: shown, never scored
+    grantDetails.push({gn, apv, exp:actTotal, hasFin:!!synth, ext,
+      invRate:gInvRate, qtrRate:gQtrRate, invDone:gInvDone, invMiss:gInvMiss,
+      qtrDone:gQtrDone, qtrMiss:gQtrMiss, utilPace:gUtilPace, finNote:gFinNote, fyScore:gFyScore});
+
+    nDueM += dueMo.length; nDueQ += dueQs.length; expPace += gExpPace;
+    const lbl = x => orgGrants.length > 1 ? `${tag} ${x}` : x;   // name the grant when the org has several
+    invDone.push(...gInvDone.map(lbl)); invMiss.push(...gInvMiss.map(lbl));
+    qtrDone.push(...gQtrDone.map(lbl)); qtrMiss.push(...gQtrMiss.map(lbl));
+  });
+
+  const invRate = nDueM>0 ? invDone.length/nDueM : 1;
+  const qtrRate = nDueQ>0 ? qtrDone.length/nDueQ : 1;
+  const utilPace = expPace>0 ? expTotal/expPace : null;
+  const {s:finS, n:finNote} = rpFinScore(utilPace, hasFin, isCurrent);
+  const fyScore = Math.round(Math.max(1, Math.min(10, (invRate*10*S.report.wInv/100)+(qtrRate*10*S.report.wQtr/100)+(finS*S.report.wFin/100)))*10)/10;
+
+  return {grantList, grantDetails, invRate, qtrRate, invDone, invMiss, qtrDone, qtrMiss, apv:apvTotal, exp:expTotal, utilPace, hasFin, fyScore, finNote, isCurrent, nDueM, nDueQ};
+}
+
+function rpBuildResults() {
+  const orgMap = {};
+  grants.filter(r => !r['legacy'] && _rpTypes.includes(str(r['Grant Type'])) && _rpYears.includes(str(r['Sub Code']||r['Year'])))
+    .forEach(g => {
+      const org = str(g['Organization']), fy = str(g['Sub Code']||g['Year']);
+      if (!orgMap[org]) orgMap[org] = {};
+      if (!orgMap[org][fy]) orgMap[org][fy] = [];
+      orgMap[org][fy].push(g);
+    });
+
+  const results = {};
+  const curFY = str(today.getMonth()>=9 ? today.getFullYear()+1 : today.getFullYear());
+
+  Object.entries(orgMap).forEach(([org, fyMap]) => {
+    const fyResults = {};
+    const sortedFYs = Object.keys(fyMap).sort((a,b) => b-a);
+    sortedFYs.forEach(fy => { fyResults[fy] = rpOrgMetrics(fyMap[fy], fy); });
+
+    const fyScores = sortedFYs.map(fy => fyResults[fy].fyScore);
+    let genScore;
+    if (fyScores.length===0) genScore = null;
+    else if (fyScores.length===1) genScore = fyScores[0];
+    else genScore = sortedFYs[0]===curFY ? fyScores[0]*S.report.recentWeight/100+fyScores[1]*(1-S.report.recentWeight/100) : fyScores.reduce((a,b)=>a+b,0)/fyScores.length;
+
+    // SHSO score adjustment on general
+    const lsKey = 'shso_score_'+org.replace(/\s+/g,'_');
+    const shsoRaw = parseFloat(localStorage.getItem(lsKey)||'0');
+    if (shsoRaw>0 && genScore!=null) genScore = genScore*(1-S.report.shsoWeight/100) + (shsoRaw/10)*10*S.report.shsoWeight/100;
+    genScore = genScore!=null ? Math.round(genScore*10)/10 : null;
+
+    results[org] = {fyResults, genScore, sortedFYs};
+  });
+  return results;
+}
+
+// ── Score helpers ────────────────────────────────────
+
+function rpScoreLabel(s) {
+  if (!s) return 'N/A';
+  if (s>=9.0) return 'Excellent'; if (s>=8.0) return 'Strong';
+  if (s>=7.0) return 'Good';      if (s>=6.0) return 'Satisfactory';
+  if (s>=5.0) return 'Fair';      if (s>=3.5) return 'At Risk';
+  return 'Critical';
+}
+function rpScoreColor(s) {
+  if (!s) return '94A3B8';
+  return s>=8.5 ? '16A34A' : s>=6.5 ? 'D97706' : 'DC2626';
+}
+function rpPct(v) { return v!=null ? (v*100).toFixed(1)+'%' : '—'; }
+function rpUsd(v) { return v>0 ? '$'+Math.round(v).toLocaleString() : '—'; }
+
+// ── docx builder ─────────────────────────────────────
+
+function rpBuildDocx(results) {
+  const D = window.docx;
+  const mm = v => Math.round(v*56.693);
+  const run = (text, o={}) => new D.TextRun({text:str(text), font:'Calibri', size:o.sz||18, bold:!!o.bold, color:o.col||'020617', italics:!!o.italic});
+  const para = (kids, o={}) => new D.Paragraph({
+    children: Array.isArray(kids)?kids:[kids],
+    alignment: o.align||D.AlignmentType.LEFT,
+    spacing: {before:o.b||0, after:o.a||80}
+  });
+  const shd = (fill) => ({type:D.ShadingType.CLEAR, color:'auto', fill});
+  const hdrCell = (text, w) => new D.TableCell({
+    children:[para(run(text,{sz:15,bold:true,col:'FFFFFF'}),{align:D.AlignmentType.CENTER,a:40,b:40})],
+    shading:shd('0F172A'), margins:{top:60,bottom:60,left:80,right:80},
+    ...(w?{width:{size:w,type:D.WidthType.DXA}}:{})
+  });
+  const cell = (text, o={}) => new D.TableCell({
+    children:[para(run(str(text),{sz:o.sz||18,bold:!!o.bold,col:o.col||'020617'}),{align:o.align||D.AlignmentType.LEFT,a:40,b:40})],
+    shading:o.fill?shd(o.fill):undefined, margins:{top:40,bottom:40,left:80,right:80},
+    ...(o.w?{width:{size:o.w,type:D.WidthType.DXA}}:{})
+  });
+
+  const sortedOrgs = Object.entries(results).sort((a,b)=>(b[1].genScore||0)-(a[1].genScore||0));
+  const allFYs = [...new Set(_rpYears)].sort((a,b)=>b-a);
+  const kids = [];
+
+  // ── Cover ──────────────────────────────────────────
+  kids.push(para(run('SHSO Grant Portfolio',{sz:48,bold:true,col:'0F172A'}),{align:D.AlignmentType.CENTER,b:600,a:160}));
+  kids.push(para(run(_rpTypes.join(' · ')+'  —  FY'+allFYs.join(' / FY'),{sz:26,col:'0369A1'}),{align:D.AlignmentType.CENTER,a:80}));
+  kids.push(para(run('Performance & Compliance Analysis',{sz:22,col:'0369A1',italic:true}),{align:D.AlignmentType.CENTER,a:120}));
+  kids.push(para(run('Report Date: '+today.toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})+'  ·  Vermont Highway Safety Office',{sz:18,col:'64748B',italic:true}),{align:D.AlignmentType.CENTER,a:400}));
+  kids.push(para(run(`Scoring: Invoice Compliance ${S.report.wInv}% + QTR Compliance ${S.report.wQtr}% + Financial Utilization ${S.report.wFin}%. Current-FY grants scored against expected spending pace; closed years against full budget. When the latest year is the current fiscal year the general score weighs it ${S.report.recentWeight}% against the year before; an entered SHSO score takes ${S.report.shsoWeight}% of the general score.`,{sz:16,col:'64748B',italic:true}),{a:60}));
+  kids.push(para(run(GGM.settings.stamp()+' · Due on day '+S.due.day+' of the following month.',{sz:16,col:GGM.settings.isCustom()?'B45309':'64748B',bold:GGM.settings.isCustom()}),{a:120}));
+  kids.push(new D.Paragraph({children:[new D.PageBreak()]}));
+
+  // ── Summary table ──────────────────────────────────
+  kids.push(para(run('Portfolio Summary',{sz:28,bold:true,col:'0F172A'}),{a:120}));
+  const summHdrs = [hdrCell('Organization',2200), hdrCell('General',860)];
+  allFYs.forEach(fy => { summHdrs.push(hdrCell('FY'+fy+'\nScore',820),hdrCell('Inv%',680),hdrCell('QTR%',680),hdrCell('Util%',760)); });
+  const summRows = [new D.TableRow({children:summHdrs, tableHeader:true})];
+  sortedOrgs.forEach(([org,res],idx) => {
+    const fill = idx%2===0?'F8FAFC':'FFFFFF';
+    const cells = [
+      cell(org,{bold:true,fill,w:2200}),
+      cell(res.genScore?res.genScore.toFixed(1):'—',{bold:true,col:rpScoreColor(res.genScore),align:D.AlignmentType.CENTER,fill,w:860}),
+    ];
+    allFYs.forEach(fy => {
+      const m = res.fyResults[fy];
+      if (m) {
+        cells.push(cell(m.fyScore.toFixed(1),{bold:true,col:rpScoreColor(m.fyScore),align:D.AlignmentType.CENTER,fill,w:820}));
+        cells.push(cell(rpPct(m.invRate),{col:m.invRate>=0.85?'16A34A':m.invRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:680}));
+        cells.push(cell(rpPct(m.qtrRate),{col:m.qtrRate>=0.85?'16A34A':m.qtrRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:680}));
+        cells.push(cell(m.hasFin?rpPct(m.utilPace):'n/a',{col:m.utilPace&&m.utilPace>=0.7?'16A34A':m.utilPace&&m.utilPace>=0.4?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:760}));
+      } else {
+        ['820','680','680','760'].forEach(w => cells.push(cell('—',{align:D.AlignmentType.CENTER,col:'94A3B8',fill,w:parseInt(w)})));
+      }
+    });
+    summRows.push(new D.TableRow({children:cells}));
+  });
+  kids.push(new D.Table({rows:summRows, width:{size:100,type:D.WidthType.PERCENTAGE}}));
+
+  // ── Per-org pages ──────────────────────────────────
+  sortedOrgs.forEach(([org, res]) => {
+    kids.push(new D.Paragraph({children:[new D.PageBreak()]}));
+    kids.push(para(run(org,{sz:32,bold:true,col:'0F172A'}),{a:80}));
+
+    // Score chips line
+    const scoreParts = [];
+    if (res.genScore) scoreParts.push(`General: ${res.genScore.toFixed(1)}/10 (${rpScoreLabel(res.genScore)})`);
+    res.sortedFYs.forEach(fy => { const m=res.fyResults[fy]; if(m) scoreParts.push(`FY${fy}: ${m.fyScore.toFixed(1)}/10`); });
+    kids.push(para(run(scoreParts.join('   ·   '),{sz:20,bold:true,col:'0369A1'}),{a:140}));
+
+    res.sortedFYs.forEach(fy => {
+      const m = res.fyResults[fy];
+      if (!m) return;
+      kids.push(para(run(`FY${fy} — ${m.isCurrent?'In Progress (current to date)':'Closed Year (full 12 months)'}`,{sz:22,bold:true,col:'334155'}),{b:100,a:60}));
+
+      // Per-grant breakdown table
+      const mHdrs = [hdrCell('Grant',2000),hdrCell('Invoice',1000),hdrCell('QTR',800),hdrCell('Approved',1000),hdrCell('Expended',1000),hdrCell('Util%',900)];
+      const mRows = [new D.TableRow({children:mHdrs,tableHeader:true})];
+      m.grantDetails.forEach((g,gi) => {
+        const fill = gi%2===0?'F8FAFC':'FFFFFF';
+        mRows.push(new D.TableRow({children:[
+          cell(g.gn,{bold:true,fill,w:2000}),
+          cell(`${g.invDone.length}/${g.invDone.length+g.invMiss.length} (${rpPct(g.invRate)})`,{col:g.invRate>=0.85?'16A34A':g.invRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:1000}),
+          cell(`${g.qtrDone.length}/${g.qtrDone.length+g.qtrMiss.length} (${rpPct(g.qtrRate)})`,{col:g.qtrRate>=0.85?'16A34A':g.qtrRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:800}),
+          cell(rpUsd(g.apv),{align:D.AlignmentType.CENTER,fill,w:1000}),
+          cell(g.hasFin?rpUsd(g.exp):'No data',{col:g.hasFin?'020617':'94A3B8',align:D.AlignmentType.CENTER,fill,w:1000}),
+          cell(g.hasFin?rpPct(g.utilPace):'No data',{col:g.utilPace&&g.utilPace>=0.7?'16A34A':g.utilPace&&g.utilPace>=0.4?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill,w:900}),
+        ]}));
+      });
+      if (m.grantDetails.length>1) {
+        mRows.push(new D.TableRow({children:[
+          cell('ORG TOTAL',{bold:true,fill:'E0F2FE',w:2000}),
+          cell(`${m.invDone.length}/${m.invDone.length+m.invMiss.length} (${rpPct(m.invRate)})`,{bold:true,col:m.invRate>=0.85?'16A34A':m.invRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill:'E0F2FE',w:1000}),
+          cell(`${m.qtrDone.length}/${m.qtrDone.length+m.qtrMiss.length} (${rpPct(m.qtrRate)})`,{bold:true,col:m.qtrRate>=0.85?'16A34A':m.qtrRate>=0.6?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill:'E0F2FE',w:800}),
+          cell(rpUsd(m.apv),{bold:true,align:D.AlignmentType.CENTER,fill:'E0F2FE',w:1000}),
+          cell(m.hasFin?rpUsd(m.exp):'No data',{bold:true,col:m.hasFin?'020617':'94A3B8',align:D.AlignmentType.CENTER,fill:'E0F2FE',w:1000}),
+          cell(m.hasFin?rpPct(m.utilPace):'No data',{bold:true,col:m.utilPace&&m.utilPace>=0.7?'16A34A':m.utilPace&&m.utilPace>=0.4?'D97706':'DC2626',align:D.AlignmentType.CENTER,fill:'E0F2FE',w:900}),
+        ]}));
+      }
+      kids.push(new D.Table({rows:mRows,width:{size:100,type:D.WidthType.PERCENTAGE}}));
+
+      // Per-grant flags
+      const allFlags = [];
+      m.grantDetails.forEach(g => {
+        const gf = [];
+        if (g.invMiss.length) gf.push('Missing invoices: '+g.invMiss.join(', '));
+        if (g.qtrMiss.length) gf.push('Missing QTRs: '+g.qtrMiss.join(', '));
+        if (g.ext) gf.push('Extra invoice'+(g.ext>1?'s':'')+' (Ext): '+g.ext+' (optional, not scored)');
+        if (!g.hasFin) gf.push('No financial data');
+        if (g.utilPace&&g.utilPace>1.1) gf.push('Over pace');
+        if (g.utilPace&&g.utilPace<0.2) gf.push('Very low utilization');
+        if (gf.length) allFlags.push(g.gn+': '+gf.join(' | '));
+      });
+      if (allFlags.length) allFlags.forEach(f => kids.push(para(run('⚠  '+f,{sz:15,col:'DC2626'}),{b:20,a:20})));
+      else kids.push(para(run('✓  No compliance flags',{sz:16,col:'16A34A',bold:true}),{b:60,a:60}));
+      kids.push(para(run(`Score ${m.fyScore.toFixed(1)}/10 (${rpScoreLabel(m.fyScore)}) — ${m.finNote}`,{sz:15,col:'475569',italic:true}),{a:100}));
+    });
+  });
+
+  // ── Appendix ───────────────────────────────────────
+  kids.push(new D.Paragraph({children:[new D.PageBreak()]}));
+  kids.push(para(run('Appendix — Ranked by General Score',{sz:28,bold:true,col:'0F172A'}),{a:120}));
+  const rankHdrs = [hdrCell('#',480),hdrCell('Organization',2200),hdrCell('General',820),hdrCell('Assessment',1400),hdrCell('Flags',2900)];
+  const rankRows = [new D.TableRow({children:rankHdrs,tableHeader:true})];
+  sortedOrgs.forEach(([org,res],i) => {
+    const fill = i%2===0?'F8FAFC':'FFFFFF';
+    const flags = res.sortedFYs.flatMap(fy => {
+      const m=res.fyResults[fy]; if(!m) return [];
+      const f=[];
+      if(m.invMiss.length) f.push(`FY${fy} inv: ${m.invMiss.join(',')}`);
+      if(m.qtrMiss.length) f.push(`FY${fy} QTR: ${m.qtrMiss.join(',')}`);
+      return f;
+    });
+    rankRows.push(new D.TableRow({children:[
+      cell(String(i+1),{align:D.AlignmentType.CENTER,col:'64748B',fill,w:480}),
+      cell(org,{bold:true,fill,w:2200}),
+      cell(res.genScore?res.genScore.toFixed(1):'—',{bold:true,col:rpScoreColor(res.genScore),align:D.AlignmentType.CENTER,fill,w:820}),
+      cell(rpScoreLabel(res.genScore),{col:rpScoreColor(res.genScore),fill,w:1400}),
+      cell(flags.length?flags.join('  ·  '):'No flags',{sz:16,col:flags.length?'DC2626':'16A34A',fill,w:2900}),
+    ]}));
+  });
+  kids.push(new D.Table({rows:rankRows,width:{size:100,type:D.WidthType.PERCENTAGE}}));
+
+  return new D.Document({
+    sections:[{
+      properties:{ page:{ margin:{ top:mm(19),bottom:mm(19),left:mm(22),right:mm(22) } } },
+      children: kids
+    }]
+  });
+}
+
+function rpFilename() {
+  const typePart = _rpTypes.length === [...new Set(grants.filter(r=>!r.legacy).map(r=>str(r['Grant Type'])).filter(Boolean))].length ? 'ALL' : _rpTypes.join('_');
+  const yearPart = [..._rpYears].sort((a,b)=>a-b).map(y=>'FY'+y).join('_');
+  const dt = today.toISOString().slice(0,10);
+  return `SHSO_${typePart}_${yearPart}_REPORT_${dt}.docx`;
+}
+
+async function rpDownload() {
+  const btn = document.getElementById('rp-go');
+  if (btn) { btn.disabled=true; btn.textContent='⏳ Generating…'; }
+  try {
+    if (!window.docx) throw new Error('docx library not loaded — check internet connection');
+    const results = rpBuildResults();
+    if (!Object.keys(results).length) throw new Error('No grants match the selected filters');
+    const doc = rpBuildDocx(results);
+    const blob = await window.docx.Packer.toBlob(doc);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href=url; a.download=rpFilename(); a.click();
+    URL.revokeObjectURL(url);
+  } catch(e) {
+    alert('Report error: '+e.message);
+    console.error('Report error:', e);
+  } finally {
+    if (btn) { btn.disabled=false; btn.textContent='📥 Download Report'; }
+  }
+}
+
+window.ggm = {show: () => { if (grants.length) goList(); }, legacy: () => { document.getElementById("legacy-toggle").click(); return showLegacy; }, isLegacy: () => showLegacy};
+// ─────────────────────────────────────────────────────
+// KEYBOARD SHORTCUTS
+// List:   ↑ / ↓ select a grant · Enter open it · ← / → previous / next page · / search
+// Detail: ← / → previous / next grant · Esc back to the list
+// Anywhere: ? shows this help. Keys are ignored while typing in a box (Esc leaves the box).
+// ─────────────────────────────────────────────────────
+let kbIdx = -1;
+const kbRows = () => [...document.querySelectorAll("#tbody tr")].filter(tr => tr.onclick);
+const kbVisible = id => { const el = document.getElementById(id); return !!el && el.style.display !== "none" && el.offsetParent !== null; };
+function kbSelect(i) {
+  const rows = kbRows(); if (!rows.length) return;
+  kbIdx = Math.max(0, Math.min(rows.length - 1, i));
+  rows.forEach((tr, k) => tr.classList.toggle("kb-sel", k === kbIdx));
+  rows[kbIdx].scrollIntoView({block: "nearest"});
+}
+function kbPage(dir) {
+  const per = getPerPage(); if (per === Infinity) return;
+  const pages = Math.max(1, Math.ceil(filtered.length / per)), p = Math.min(pages, Math.max(1, curPage + dir));
+  if (p === curPage) return;
+  curPage = p; renderTable(); renderPagination(); kbSelect(dir > 0 ? 0 : kbRows().length - 1);
+}
+function kbHelp(show) {
+  let el = document.getElementById("kb-help");
+  if (!el) {
+    el = document.createElement("div"); el.id = "kb-help";
+    el.innerHTML = `<div class="kb-card"><b>Keyboard shortcuts</b><table>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>select a grant in the list</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>open the selected grant</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>list: previous / next page · grant: previous / next grant</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>back to the list (or leave the search box)</td></tr>
+      <tr><td><kbd>/</kbd></td><td>search</td></tr>
+      <tr><td><kbd>?</kbd></td><td>show / hide this help</td></tr></table>
+      <div style="margin-top:8px;color:var(--text-muted);font-size:11.5px">Click anywhere in the Directory first if the keys do nothing.</div></div>`;
+    el.onclick = () => kbHelp(false);
+    document.body.appendChild(el);
+  }
+  el.style.display = (show ?? el.style.display !== "flex") ? "flex" : "none";
+}
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (typing) { if (e.key === "Escape") e.target.blur(); return; }
+  const help = document.getElementById("kb-help");
+  if (e.key === "?") { kbHelp(); e.preventDefault(); return; }
+  if (help && help.style.display === "flex" && e.key === "Escape") { kbHelp(false); return; }
+  const inDetail = kbVisible("view-detail"), inList = !inDetail && kbVisible("view-list");
+  if (inList) {
+    if (e.key === "ArrowDown") { kbSelect(kbIdx + 1); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { kbSelect(kbIdx - 1); e.preventDefault(); }
+    else if (e.key === "Enter" && kbIdx >= 0) { const tr = kbRows()[kbIdx]; if (tr) { tr.onclick(); window.scrollTo(0, 0); } e.preventDefault(); }
+    else if (e.key === "ArrowRight") { kbPage(1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { kbPage(-1); e.preventDefault(); }
+    else if (e.key === "/") { document.getElementById("q")?.focus(); e.preventDefault(); }
+  } else if (inDetail) {
+    if (e.key === "ArrowRight") { navGrant(1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { navGrant(-1); e.preventDefault(); }
+    else if (e.key === "Escape" || e.key === "Backspace") {
+      const gn = navList[navIdx]; goList(); e.preventDefault();
+      const i = kbRows().findIndex(tr => tr.dataset.gn === gn); if (i >= 0) kbSelect(i);
+    }
+  }
+});
+
+</script>
+</body>
+</html>

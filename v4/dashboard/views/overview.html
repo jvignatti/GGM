@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GGM Dashboard</title>
+<script src="../vendor/html2pdf.bundle.min.js"></script>
+<!-- Charts are plain SVG (no CDN): works offline and under a strict CSP. -->
+<style>
+:root{
+  --primary:#0F172A;--accent:#0369A1;--accent-light:#E0F2FE;--bg:#F8FAFC;--surface:#FFFFFF;--surface2:#F1F5F9;--surface3:#E8ECF1;
+  --border:#E2E8F0;--border-strong:#CBD5E1;--text:#020617;--text-2:#475569;--muted:#64748B;--grid:#E2E8F0;
+  --good:#0ca30c;--good-bg:#DCFCE7;--good-ink:#15803D;--warn:#fab219;--warn-bg:#FEF3C7;--warn-ink:#92400E;
+  --serious:#ec835a;--crit:#d03b3b;--crit-bg:#FEE2E2;--crit-ink:#B91C1C;
+  --p-EDUC:#2a78d6;--p-EE:#eb6834;--p-DRE:#1baf7a;--p-TRCC:#eda100;--neutral:#94A3B8;
+  --radius:6px;--radius-lg:10px;--shadow:0 1px 3px rgba(15,23,42,.1),0 1px 2px rgba(15,23,42,.06);
+  --sans:"Source Sans 3","Segoe UI",system-ui,sans-serif;--head:"Lexend","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;--surface3:#334155;
+  --border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--grid:#334155;
+  --good-bg:#14532D;--good-ink:#4ADE80;--warn-bg:#78350F;--warn-ink:#FCD34D;--crit-bg:#7F1D1D;--crit-ink:#F87171;
+  --p-EDUC:#3987e5;--p-EE:#d95926;--p-DRE:#199e70;--p-TRCC:#c98500;--neutral:#64748B}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --primary:#1E293B;--accent:#38BDF8;--accent-light:#0c3a52;--bg:#0F172A;--surface:#1E293B;--surface2:#263348;--surface3:#334155;
+  --border:#334155;--border-strong:#475569;--text:#F1F5F9;--text-2:#CBD5E1;--muted:#94A3B8;--grid:#334155;
+  --good-bg:#14532D;--good-ink:#4ADE80;--warn-bg:#78350F;--warn-ink:#FCD34D;--crit-bg:#7F1D1D;--crit-ink:#F87171;
+  --p-EDUC:#3987e5;--p-EE:#d95926;--p-DRE:#199e70;--p-TRCC:#c98500;--neutral:#64748B}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+header{position:sticky;top:0;z-index:5;background:var(--primary);color:#fff;display:flex;align-items:center;gap:14px;padding:8px 20px;flex-wrap:wrap}
+header h1{font:600 16px var(--head);margin:0}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{background:none;border:0;color:#cbd5e1;font:500 13px var(--head);padding:7px 11px;border-radius:6px;cursor:pointer}
+nav button.on{background:rgba(255,255,255,.15);color:#fff}
+.hctl{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12.5px;color:#cbd5e1}
+.hctl select{background:#1e293b;color:#fff;border:1px solid #475569}
+.hctl a{color:#93c5fd}
+main{max-width:1320px;margin:0 auto;padding:18px 16px 60px}
+h2{font:600 17px var(--head);margin:24px 0 2px}h2:first-child{margin-top:2px}
+h3{font:600 14px var(--head);margin:0}
+.sub{color:var(--muted);margin:2px 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px;box-shadow:var(--shadow)}
+.tile .k{font:500 11.5px var(--head);color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.tile .v{font:600 25px var(--head);margin-top:2px;white-space:nowrap}
+.tile .n{font-size:12px;color:var(--text-2)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;box-shadow:var(--shadow);margin-top:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:980px){.row2{grid-template-columns:1fr}}
+.chead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.chead .sp{margin-left:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin:6px 0 4px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{background:var(--surface2);text-align:left;font:600 12px var(--head);color:var(--text-2);padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0}
+th.s{cursor:pointer}th.s:hover{color:var(--accent)}
+td{padding:6px 9px;border-bottom:1px solid var(--border);vertical-align:middle}
+td.num,th.num{text-align:right;font-family:var(--mono);font-size:12px;white-space:nowrap}
+.mono{font-family:var(--mono);font-size:12px}
+.scroll{max-height:620px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius)}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 8px;font:500 11.5px var(--head);white-space:nowrap}
+.pill.good{background:var(--good-bg);color:var(--good-ink)}.pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.pill.bad{background:var(--crit-bg);color:var(--crit-ink)}.pill.info{background:var(--accent-light);color:var(--accent)}.pill.none{background:var(--surface2);color:var(--muted)}
+.bar{height:10px;background:var(--surface3);border-radius:4px;position:relative;min-width:70px}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--p-EDUC)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.orgbar{align-items:center;font-size:12.5px}
+input,select,button.tg{font:13px var(--sans);padding:5px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);color:var(--text)}
+button.tg{cursor:pointer}button.tg.on{background:var(--accent);border-color:var(--accent);color:#fff}
+input[type=search]{min-width:220px;flex:1}
+svg text{fill:var(--text-2);font:11px var(--sans)}
+svg .lbl{fill:var(--text);font:12px var(--sans)}
+svg .val{fill:var(--text-2);font:11px var(--mono)}
+svg .axis{stroke:var(--border-strong)}svg .gridl{stroke:var(--grid)}
+.lnk{fill-opacity:.38;transition:fill-opacity .12s}.lnk:hover{fill-opacity:.7}
+.heat td.c{width:34px;height:18px;text-align:center;vertical-align:middle;font:10px/1 var(--mono);border:2px solid var(--surface);border-radius:3px;padding:0;position:relative}
+.heat td.org{white-space:nowrap;max-width:420px;line-height:1.1;padding-top:2px;padding-bottom:2px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.c-on{background:var(--good-bg);color:var(--good-ink)}.c-late{background:var(--warn-bg);color:var(--warn-ink)}
+.c-blk{background:repeating-linear-gradient(45deg,var(--surface3) 0 4px,transparent 4px 7px);color:var(--muted)}
+.c-open{background:var(--accent-light);color:var(--accent)}.c-none{background:transparent;color:var(--muted)}
+.c-bad{background:var(--crit-bg);color:var(--crit-ink)}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:1000px){.mapgrid{grid-template-columns:1fr}}
+svg.vtmap{width:100%;max-height:720px;display:block}svg.vtmap path:hover{stroke:var(--text);stroke-width:1.5}
+svg.vtmap .cname{font:10px var(--sans);fill:var(--text-2);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+svg.vtmap .pin{cursor:pointer}svg.vtmap .pin:hover{stroke:var(--text);fill-opacity:1}
+tr.row{cursor:pointer}tr.row:hover > td{background:var(--surface2)}
+tr.enf-detail > td{background:var(--surface2);padding:8px 10px}
+table.mini th,table.mini td{padding:4px 8px;font-size:12px}
+/* "?" = something to know: a small yellow dot pinned to the cell's top-right; the ✓ stays centred */
+.heat sup.q{position:absolute;top:2px;right:2px;width:3px;height:3px;border-radius:50%;background:#F5B700;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.legend sup.q{position:static;display:inline-block;vertical-align:middle;width:4px;height:4px;margin:0 6px 0 0;border-radius:50%;background:#F5B700}
+.tip{position:fixed;left:0;top:0;pointer-events:none;background:#0F172A;color:#fff;font-size:13px;padding:8px 11px;border-radius:7px;z-index:30;width:max-content;max-width:340px;box-shadow:var(--shadow);line-height:1.45}
+.muted{color:var(--muted)}a{color:var(--accent)}
+.note{font-size:12.5px;color:var(--text-2);background:var(--surface2);border-radius:var(--radius);padding:8px 10px;margin-top:8px}
+.amt{width:112px;text-align:right}tr.csub td{background:var(--surface2);font-weight:600}.amt.bad{border-color:var(--crit);outline:1px solid var(--crit)}
+</style>
+<link rel="stylesheet" href="./theme.css">
+<script src="./settings.js"></script>
+<script src="./vt_geo.js"></script>
+<script>if (top !== self) document.documentElement.classList.add("embed");</script>
+</head>
+<body>
+<header>
+  <h1>GGM · Highway Safety Grants</h1>
+  <nav id="nav"></nav>
+  <div class="hctl"><label>Fiscal year <select id="fy"></select></label></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<div class="tip" id="tip" hidden></div>
+<script>
+"use strict";
+/* ═══ helpers ═══════════════════════════════════════════════════════ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => n == null || isNaN(n) ? "—" : "$" + Math.round(n).toLocaleString("en-US");
+const kmoney = n => n == null ? "—" : Math.abs(n) >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : Math.abs(n) >= 1e3 ? "$" + (n / 1e3).toFixed(0) + "K" : "$" + Math.round(n);
+const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const days = (a, b) => (b - a) / 864e5;
+const PROGS = ["EDUC", "EE", "DRE", "TRCC"];
+const PNAME = {EDUC: "Education (EDUC)", EE: "Enforcement (EE)", DRE: "Drug Recognition (DRE)", TRCC: "Traffic Records (TRCC)"};
+const pcol = p => `var(--p-${PROGS.includes(p) ? p : "EDUC"})`;
+const MON3 = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONF = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const FYM = [10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const gearsDate = s => { const m = /(\d+)\/(\d+)\/(\d{4})\s+(\d+):(\d+):(\d+)\s*(AM|PM)/i.exec(s || ""); if (!m) return null;
+  let h = +m[4] % 12; if (/PM/i.test(m[7])) h += 12; return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]); };
+const isoDue = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59) : null; };
+const tip = $("#tip");
+// data-tip text comes from GEARS; the browser decodes the attribute, so writing it as HTML
+// would run any markup in an organization name. Escape it all, then allow back only <br> and <b>.
+const safeTip = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/&lt;(br|b|\/b)&gt;/g, "<$1>")
+  // character codes (&#39; &nbsp; &amp; ...) from labels escaped twice render as their character; a code can
+  // only ever produce text, never markup, so this keeps the protection above
+  .replace(/&amp;(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/g, "&$1;");
+// Lay the tooltip out at full width first (left:0), then place it: right of and below the cursor,
+// flipped left / up near the window edge. Measuring after placing let the edge squeeze it narrow.
+function placeTip(e) {
+  tip.style.left = "0px"; tip.style.top = "0px";
+  const w = tip.offsetWidth, h = tip.offsetHeight, g = 14;
+  const x = e.clientX + g + w > innerWidth - 8 ? Math.max(8, e.clientX - g - w) : e.clientX + g;
+  const y = e.clientY + g + h > innerHeight - 8 ? Math.max(8, e.clientY - g - h) : e.clientY + g;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+document.addEventListener("mousemove", e => { const t = e.target.closest("[data-tip]"); if (!t) { tip.hidden = true; return; }
+  tip.innerHTML = safeTip(t.dataset.tip); tip.hidden = false; placeTip(e); });
+
+/* ═══ model ═════════════════════════════════════════════════════════ */
+let D, M, FY = "2026", view = "summary";
+const S = GGM.settings.get();
+const st = {gq: "", gprog: "", gstat: "", gsort: ["award", -1], osort: ["award", -1], wf: "invoice", orgProg: "", enfBy: "org", enfProg: "", enfOpen: "", mapProg: "", mapBy: "award", mapSel: ""};
+function build() {
+  const norm = s => String(s || "").replace(/\s+/g, " ").trim();
+  // grant → award (FAIN, sum of all funding lines) and funding sources
+  const fain = {}; D.fain.forEach(f => { const k = norm(f["Application ID"]); const lines = [];
+    for (const n of "1234") { const a = parseFloat(String(f["Amount " + n] ?? "").replace(/[$,\s]/g, "")); if (a > 0) { const c = f["CFDA " + n] || "", p = c.split(" - ");
+      lines.push({src: p.length > 2 ? p.slice(2).join(" ").replace(/Countermeasures|Programs?/g, "").trim() : (p[1] || c || "Unknown"), amt: a}); } }
+    fain[k] = lines; });
+  // Financial Report: ALL rows per grant (EE has several; amendments carry -1)
+  const fr = {}; D.financial.forEach(f => { const n = norm(f["Document Name"]); (fr[n] ||= []).push(f); });
+  const frFor = num => Object.keys(fr).filter(n => n === num || n.startsWith(num + "-")).flatMap(n => fr[n]);
+  const grants = D.grants.map(g => { const num = norm(g.number), rows = frFor(num), f = g.fields || {};
+    const fainLines = fain[num] || [], original = fainLines.reduce((s, l) => s + l.amt, 0);
+    // award, spent and match: the pipeline's grant money block (traceable to the grant's own records)
+    const mo = g.money || {}, award = mo.award ?? 0;
+    const amendNo = /^A\d+$/.test(String(f["Amendment#"] || "").trim()) ? String(f["Amendment#"]).trim() : (/-(?:GR|LU|MU)\d+-\d+$/i.test(num) ? "A" + num.split("-").pop() : "");
+    // FAIN funding lines as GEARS lists them. An amendment changes the total but GEARS does not say which
+    // source it came from, so the difference is its own "source not in GEARS" line -- never spread (D-26).
+    const diff = original > 0 ? award - original : 0;
+    const lines = Math.abs(diff) > 0.5 ? fainLines.concat([{src: "Amendment: source not in GEARS", amt: diff, unassigned: true}]) : fainLines;
+    const byMon = mo.claimed_by_month;
+    return {...g, num, award, original, amended: Math.abs(award - original) > 0.5, amendNo, lines, frRows: rows,
+      spent: mo.claimed ?? null, spentSource: mo.claimed_source || "", flags: mo.flags || [],
+      matchCommitted: mo.match_committed ?? null, matchProvided: mo.match_provided ?? null, totalProject: mo.total_project ?? null,
+      month: FYM.map(m => byMon ? (byMon[MON3[m - 1]] || 0) : rows.reduce((s, f) => s + (+f["Monthly " + MONF[m - 1]] || 0), 0)),
+      ext: byMon ? (byMon.Ext || 0) : rows.reduce((s, f) => s + (+f["Monthly Extra"] || 0), 0),   // Ext month
+      orgCode: (num.split("-")[2] || "").trim()}; });
+  // every number a grant has had (signature and amendments renumber it) resolves to that grant
+  const byNum = {}; grants.forEach(g => [...(g.number_history || []), g.num].forEach(n => byNum[norm(n)] = g));
+  // invoices: period from the number (year = FISCAL year), due = 7th of the following month
+  const invoices = D.invoices.map(i => { const num = norm(i.number), m = /-INV-([A-Z][a-z]{2})-(\d{4})-(.+)-\d+$/.exec(num);
+    const mo = m ? MON3.indexOf(m[1]) + 1 : 0, fy = m ? +m[2] : 0, y = mo >= 10 ? fy - 1 : fy;
+    // due: views/settings.js recomputes it with this person's rules (due day, catch-up, freeze), same one Needs attention uses
+    const due = i.due ? isoDue(i.due) : null;   // no due date when the rule gives none (not executed, amendment in process): never invented (D-26)
+    const pg = norm((i.parent_grant || "").split("|")[0]);
+    const g = byNum[pg] || null;   // the grant GEARS links it to; never guessed from the number
+    const h = i.history || [], at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
+    const sub = at("Invoice Submitted"), paid = at("Payment Processed");
+    const b = i.buckets || {}, tot = (b.TotalTotal || b.Total || b.FedShare || {}).current;
+    return {...i, num, prog: num.split("-")[0], mo, fy: String(fy), cy: y, due, grant: g, org: norm(i.organization), sub, paid,
+      blocked: !!i.detail_blocked, sentBack: h.some(t => /Modifications Required/.test(t.status)),
+      onTime: sub && due ? sub <= due : null, amount: tot ?? null}; });
+  const qtrs = D.qtrs.map(q => { const num = norm(q.number), m = /QTR(\d)-(\d{4})/.exec(num), h = q.history || [];
+    const at = s => { const x = h.find(t => t.status === s); return x ? gearsDate(x.at) : null; };
+    const qn = m ? +m[1] : 0, fy = m ? +m[2] : 0, endM = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9}[qn], ey = endM === 12 ? fy - 1 : fy;
+    const due = q.due ? isoDue(q.due) : null, sub = at("Progress Report Submitted");   // never invented (D-26)
+    return {...q, num, prog: num.split(/-|QTR/)[0], fy: String(fy), q: qn, org: norm(q.organization), due, sub,
+      grant: byNum[norm(String(q.parent_grant || "").split("|")[0])] || null,
+      sentBack: h.some(t => /Modifications Required/.test(t.status)), onTime: sub && due ? sub <= due : null}; });
+  M = {grants, invoices, qtrs, orgs: D.orgs, fys: [...new Set(grants.map(g => g.fiscal_year))].sort()};
+}
+
+/* ═══ SVG primitives ════════════════════════════════════════════════ */
+function sankey(nodes, links, {w = 1180, h = 460, colorOf = () => "var(--neutral)", fmt = v => v.toLocaleString(), unit = ""} = {}) {
+  // nodes: [{id, label, col}], links: [{s, t, v}] (col(s) < col(t))
+  const N = Object.fromEntries(nodes.map(n => [n.id, {...n, in: 0, out: 0, inL: [], outL: []}]));
+  links = links.filter(l => l.v > 0 && N[l.s] && N[l.t]);
+  links.forEach(l => { N[l.s].out += l.v; N[l.t].in += l.v; N[l.s].outL.push(l); N[l.t].inL.push(l); });
+  const live = Object.values(N).filter(n => n.in || n.out); live.forEach(n => n.v = Math.max(n.in, n.out));
+  const cols = [...new Set(live.map(n => n.col))].sort((a, b) => a - b), pad = 10, nw = 12, top = 8, labW = 170;
+  const colX = c => labW * 0 + (cols.indexOf(c) / Math.max(1, cols.length - 1)) * (w - nw - labW * 2) + labW;
+  const byCol = cols.map(c => live.filter(n => n.col === c).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.v - a.v));
+  const k = Math.min(...byCol.map(cs => (h - top * 2 - pad * (cs.length - 1)) / cs.reduce((s, n) => s + n.v, 0)));
+  byCol.forEach(cs => { let y = top; cs.forEach(n => { n.x = colX(n.col); n.y = y; n.h = Math.max(1.5, n.v * k); y += n.h + pad; }); });
+  live.forEach(n => { n.outL.sort((a, b) => N[a.t].y - N[b.t].y); n.inL.sort((a, b) => N[a.s].y - N[b.s].y);
+    let y = n.y; n.outL.forEach(l => { l.sy = y; y += l.v * k; }); y = n.y; n.inL.forEach(l => { l.ty = y; y += l.v * k; }); });
+  const paths = links.map(l => { const s = N[l.s], t = N[l.t], x0 = s.x + nw, x1 = t.x, th = l.v * k, xm = (x0 + x1) / 2;
+    return `<path class="lnk" fill="${colorOf(l, s, t)}" d="M${x0},${l.sy}C${xm},${l.sy} ${xm},${l.ty} ${x1},${l.ty}L${x1},${l.ty + th}C${xm},${l.ty + th} ${xm},${l.sy + th} ${x0},${l.sy + th}Z"
+      data-tip="${esc(s.label)} → ${esc(t.label)}<br><b>${fmt(l.v)}</b>${unit}"></path>`; }).join("");
+  const last = cols[cols.length - 1];
+  const rects = live.map(n => { const right = n.col === last, lx = right ? n.x + nw + 6 : n.x - 6, anc = right ? "start" : "end";
+    const lab = n.h > 9 ? `<text class="lbl" x="${lx}" y="${n.y + n.h / 2 - (n.h > 24 ? 6 : 0)}" dy=".35em" text-anchor="${anc}">${esc(n.label.length > 30 ? n.label.slice(0, 29) + "…" : n.label)}</text>
+      ${n.h > 24 ? `<text class="val" x="${lx}" y="${n.y + n.h / 2 + 8}" dy=".35em" text-anchor="${anc}">${fmt(n.v)}</text>` : ""}` : "";
+    return `<rect x="${n.x}" y="${n.y}" width="${nw}" height="${n.h}" rx="2" fill="${n.color || "var(--text-2)"}" data-tip="${esc(n.label)}<br><b>${fmt(n.v)}</b>${unit}"></rect>${lab}`; }).join("");
+  return `<div class="tw"><svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:760px" role="img">${paths}${rects}</svg></div>`;
+}
+function stackedBars(cats, series, {h = 230, fmt = kmoney} = {}) {
+  // cats: labels; series: [{name, color, vals[]}]
+  const w = 1180, l = 56, r = 8, t = 10, b = 26, tot = cats.map((_, i) => series.reduce((s, x) => s + (x.vals[i] || 0), 0));
+  const max = Math.max(1, ...tot), nice = Math.pow(10, Math.floor(Math.log10(max))), top = Math.ceil(max / nice) * nice;
+  const bw = (w - l - r) / cats.length, y = v => t + (h - t - b) * (1 - v / top);
+  let g = ""; for (let i = 0; i <= 4; i++) { const v = top * i / 4; g += `<line class="gridl" x1="${l}" x2="${w - r}" y1="${y(v)}" y2="${y(v)}"/><text x="${l - 6}" y="${y(v)}" dy=".35em" text-anchor="end">${fmt(v)}</text>`; }
+  cats.forEach((c, i) => { let base = 0; const x = l + i * bw + bw * .18, ww = bw * .64;
+    series.forEach(s => { const v = s.vals[i] || 0; if (!v) return; const y0 = y(base + v), hh = y(base) - y(base + v);
+      g += `<rect x="${x}" y="${y0 + 1}" width="${ww}" height="${Math.max(0, hh - 2)}" fill="${s.color}" rx="2" data-tip="${esc(c)} · ${esc(s.name)}<br><b>${money(v)}</b>"></rect>`; base += v; });
+    if (tot[i]) g += `<text class="val" x="${x + ww / 2}" y="${y(tot[i]) - 4}" text-anchor="middle">${fmt(tot[i])}</text>`;
+    g += `<text x="${x + ww / 2}" y="${h - 8}" text-anchor="middle">${esc(c)}</text>`; });
+  return `<div class="tw"><svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:640px">${g}<line class="axis" x1="${l}" x2="${w - r}" y1="${y(0)}" y2="${y(0)}"/></svg></div>`;
+}
+function hbars(items, {fmt = v => v, color = "var(--p-EDUC)", w = 560, rowH = 24, labW = 210} = {}) {
+  const max = Math.max(1, ...items.map(i => i.v)), h = items.length * rowH + 6;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%">${items.map((it, k) => { const y = k * rowH + 3, bw = (w - labW - 70) * it.v / max;
+    return `<text class="lbl" x="${labW - 8}" y="${y + rowH / 2}" dy=".35em" text-anchor="end">${esc(it.label.length > 32 ? it.label.slice(0, 31) + "…" : it.label)}</text>
+      <rect x="${labW}" y="${y + 4}" width="${Math.max(1, bw)}" height="${rowH - 8}" rx="3" fill="${it.color || color}" data-tip="${esc(it.label)}<br><b>${fmt(it.v)}</b>${it.tip ? "<br>" + it.tip : ""}"></rect>
+      <text class="val" x="${labW + bw + 6}" y="${y + rowH / 2}" dy=".35em">${fmt(it.v)}</text>`; }).join("")}</svg>`;
+}
+const progLegend = () => `<div class="legend">${PROGS.map(p => `<span><span class="sw" style="background:${pcol(p)}"></span>${PNAME[p]}</span>`).join("")}</div>`;
+const tableToggle = (id, html) => `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12.5px">Show as table</summary><div class="tw" id="${id}">${html}</div></details>`;
+
+/* ═══ views ═════════════════════════════════════════════════════════ */
+const VIEWS = {summary: "Summary", money: "Money flow", workflow: "Workflows", orgs: "Organizations", grants: "Grants", enforce: "Enforcement", map: "Funding map"};
+const fyG = () => M.grants.filter(g => g.fiscal_year === FY), fyI = () => M.invoices.filter(i => i.fy === FY), fyQ = () => M.qtrs.filter(q => q.fy === FY);
+
+function summary() {
+  const G = fyG(), I = fyI(), Q = fyQ(), award = G.reduce((s, g) => s + g.award, 0), spentG = G.filter(g => g.spent != null), spent = spentG.reduce((s, g) => s + g.spent, 0);
+  const paid = I.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid)), withSub = I.filter(i => i.onTime != null);
+  const tile = (k, v, n) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+  // the Ext month is spending too (it is in Claimed): its own column when any grant has one
+  const hasExtM = G.some(g => g.ext > 0), mLabels = FYM.map(m => MON3[m - 1]).concat(hasExtM ? ["Ext"] : []);
+  const monthly = PROGS.map(p => ({name: PNAME[p], color: pcol(p), vals: FYM.map((_, k) => G.filter(g => g.program === p).reduce((s, g) => s + g.month[k], 0))
+    .concat(hasExtM ? [G.filter(g => g.program === p).reduce((s, g) => s + (g.ext || 0), 0)] : [])}));
+  const byProg = PROGS.map(p => { const gs = G.filter(g => g.program === p); return {p, n: gs.length, award: gs.reduce((s, g) => s + g.award, 0), spent: gs.reduce((s, g) => s + (g.spent || 0), 0)}; });
+  const OPEN = GGM.attention.active(D.compliance);   // acknowledged / disregarded / closed-FY items set aside
+  return `<h2>FY${FY} at a glance</h2><p class="sub">Federal fiscal year Oct ${+FY - 1} – Sep ${FY}. Awards from each agreement's latest version (amendments included), spending from each grant's submitted invoices (the SHSO Financial Report only where GEARS blocks the invoices), match as the grantees report it, timing from each document's GEARS status history.</p>
+  <div class="tiles">
+    ${tile("Awarded (as amended)", kmoney(award), `${G.length} grants · ${G.filter(g => g.status === "Agreement Executed").length} executed · ${G.filter(g => g.amended).length} amended +${kmoney(G.reduce((s, g) => s + g.award - g.original, 0))}`)}
+    ${tile("Claimed (invoices)", spentG.length ? kmoney(spent) : "—", spentG.length ? `${pct(spent, spentG.reduce((s, g) => s + g.award, 0))} of their awards · ${G.filter(g => g.spentSource === "financial report").length} from the Financial Report (invoices blocked)` : "no invoices yet")}
+    ${(() => { const mg = G.filter(g => g.matchCommitted != null), prov = G.reduce((s, g) => s + (g.matchProvided || 0), 0), com = mg.reduce((s, g) => s + g.matchCommitted, 0);
+      return tile("Match provided", kmoney(prov), `of ${kmoney(com)} committed (${pct(prov, com)}) · total project ${kmoney(G.reduce((s, g) => s + (g.totalProject ?? g.award), 0))}`); })()}
+    ${tile("Invoices", I.length, `${I.filter(i => i.status === "Payment Processed").length} paid · ${I.filter(i => i.blocked).length} detail blocked`)}
+    ${tile("Submitted on time", withSub.length ? pct(withSub.filter(i => i.onTime).length, withSub.length) : "—", `of ${withSub.length} invoices with a submit date`)}
+    ${tile("Submit → paid", paid.length ? Math.round(median(paid)) + " days" : "—", "median, invoices")}
+    ${tile("Sent back", pct(I.filter(i => i.sentBack).length, I.length), "of invoices needed fixes")}
+    ${tile("Progress reports", Q.length, `${Q.filter(q => q.status === "Progress Report Complete").length} complete`)}
+  </div>
+  <div class="card"><div class="chead"><h3>Spending by month</h3><span class="muted">Federal share claimed on submitted invoices, by program</span></div>${progLegend()}
+    ${stackedBars(mLabels, monthly)}
+    ${tableToggle("t-month", `<table><thead><tr><th>Program</th>${mLabels.map(l => `<th class="num">${l}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>${monthly.map(s => `<tr><td>${s.name}</td>${s.vals.map(v => `<td class="num">${v ? kmoney(v) : ""}</td>`).join("")}<td class="num">${kmoney(s.vals.reduce((a, b) => a + b, 0))}</td></tr>`).join("")}</tbody></table>`)}</div>
+  <div class="row2">
+    <div class="card"><h3>Awarded vs spent by program</h3><p class="sub">Bar = spent; full width = awarded.</p>
+      <table><thead><tr><th>Program</th><th class="num">Grants</th><th class="num">Awarded</th><th class="num">Spent</th><th style="width:34%">Used</th></tr></thead><tbody>
+      ${byProg.map(r => `<tr><td><span class="sw" style="background:${pcol(r.p)}"></span>${PNAME[r.p]}</td><td class="num">${r.n}</td><td class="num">${kmoney(r.award)}</td><td class="num">${kmoney(r.spent)}</td>
+        <td><div class="bar" data-tip="${PNAME[r.p]}: ${pct(r.spent, r.award)} used"><i style="width:${r.award ? Math.min(100, r.spent / r.award * 100) : 0}%;background:${pcol(r.p)}"></i></div></td></tr>`).join("")}</tbody></table></div>
+    <div class="card"><h3>Needs attention now</h3><p class="sub">Live lists. Details in <a href="../index.html#attention" target="_top" onclick="try { if (parent !== window && parent.ggmNav) { parent.ggmNav('quality', 'compliance'); return false; } } catch (e) {}">Needs attention</a>.</p>
+      ${hbars([["Late (past due, with grantee)", OPEN.late.length, "var(--warn)"], ["Sent back to grantee", OPEN.sent_back.length, "var(--serious)"],
+        ["Waiting on SHSO", OPEN.waiting_shso.length, "var(--p-EDUC)"], ["Delinquent grants", OPEN.delinquent.length, "var(--crit)"],
+        ["Insurance expiring / expired", OPEN.insurance.length, "var(--warn)"],
+        ["Reports with no parent grant (review)", (OPEN.parent_unknown || []).length, "var(--serious)"],
+        ["Money figures to review", (OPEN.review || []).length, "var(--serious)"]].map(([label, v, color]) => ({label, v, color})), {w: 560})}</div>
+  </div>`;
+}
+
+function moneyView() {
+  if (CL.fy) return closeoutView();
+  const G = fyG().filter(g => g.award > 0);
+  const orgTot = {}; G.forEach(g => orgTot[g.organization] = (orgTot[g.organization] || 0) + g.award);
+  const top = Object.entries(orgTot).sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0]);
+  const orgId = o => top.includes(o) ? "o:" + o : "o:Other";
+  const nodes = [], links = {}; const add = (s, t, v) => { const k = s + "→" + t; links[k] = (links[k] || 0) + v; };
+  const srcs = new Set();
+  // an amendment that lowered the award has a negative "source not in GEARS" line: not drawn as a band
+  G.forEach(g => { g.lines.forEach(l => { if (l.amt <= 0) return; srcs.add(l.src); add("s:" + l.src, "p:" + g.program, l.amt); });
+    add("p:" + g.program, orgId(g.organization), g.award);
+    const sp = Math.min(g.award, g.spent || 0); add(orgId(g.organization), "x:spent", sp);
+    add(orgId(g.organization), g.spent == null ? "x:nyr" : "x:left", g.award - sp); });
+  srcs.forEach(s => nodes.push({id: "s:" + s, label: s, col: 0, color: "var(--text-2)"}));
+  PROGS.forEach(p => nodes.push({id: "p:" + p, label: PNAME[p], col: 1, color: pcol(p)}));
+  top.forEach(o => nodes.push({id: "o:" + o, label: o, col: 2, color: "var(--text-2)"})); nodes.push({id: "o:Other", label: `Other organizations (${Object.keys(orgTot).length - top.length})`, col: 2, color: "var(--neutral)", order: 99});
+  nodes.push({id: "x:spent", label: "Spent", col: 3, color: "var(--good)", order: 0}, {id: "x:left", label: "Not yet spent", col: 3, color: "var(--neutral)", order: 1},
+    {id: "x:nyr", label: "No invoices yet", col: 3, color: "var(--surface3)", order: 2});
+  const progOfLink = (l, s, t) => s.id.startsWith("p:") ? pcol(s.id.slice(2)) : t.id.startsWith("p:") ? pcol(t.id.slice(2)) : "var(--neutral)";
+  const L = Object.entries(links).map(([k, v]) => { const [s, t] = k.split("→"); return {s, t, v}; });
+  const total = G.reduce((s, g) => s + g.award, 0);
+  return `<h2>Money flow · FY${FY}</h2><p class="sub">Federal funding source → program → organization → spent or not. ${kmoney(total)} awarded to ${G.length} grants. Hover any band for the amount.</p>
+  ${closeBox()}
+  <div class="card">${progLegend()}${sankey(nodes, L, {h: 560, colorOf: progOfLink, fmt: money})}
+    <div class="note">Funding sources are the CFDA lines in the FAIN report (one grant can draw on several). An amendment's change shows as "Amendment: source not in GEARS" (GEARS does not say which source it came from). "Spent" is the federal share claimed on each grant's submitted invoices (the Financial Report where GEARS blocks the invoices).</div></div>
+  <div class="card"><h3>Largest awards</h3>${hbars(G.sort((a, b) => b.award - a.award).slice(0, 15).map(g => ({label: g.num, v: g.award, color: pcol(g.program),
+     tip: `${esc(g.organization)}<br>spent ${g.spent == null ? "n/a" : money(g.spent)}`})), {fmt: kmoney, w: 1180, labW: 290})}</div>`;
+}
+
+function workflowView() {
+  const defs = {
+    invoice: {items: fyI(), title: "Invoices", stages: [
+      [/In Process/i, "Created", 0], [/^Invoice Submitted/, "Submitted", 1], [/Program Coordinator/, "Coordinator review", 2],
+      [/Modifications Required/, "Sent back to grantee", 3], [/Modifications Submitted/, "Resubmitted", 4], [/Program Administrator/, "Administrator review", 5],
+      [/Accounts Payable/, "Accounts payable", 6], [/Payment Processed/, "Paid", 7]]},
+    qtr: {items: fyQ(), title: "Progress reports", stages: [[/In Process/i, "Created", 0], [/Submitted/, "Submitted", 1], [/in Review/i, "In review", 2],
+      [/Modifications Required/, "Sent back to grantee", 3], [/Complete/, "Complete", 4]]},
+    grant: {items: fyG(), title: "Grants", stages: [[/Application in Process/i, "Application started", 0], [/Application Submitted/, "Submitted", 1],
+      [/Application In Review/, "Application review", 2], [/Denied/, "Denied", 3], [/Review Complete/, "Review complete", 3], [/Risk Assessment/, "Risk assessment", 4],
+      [/Agreement In Review/, "Agreement review", 5], [/Grant Agreement Routing/, "Grant agreement routing", 6], [/MOU Routing|Program Coordinator Signature/, "MOU routing", 6],
+      [/Subrecipient Signature/, "Grantee signature", 7], [/Executive Signature/, "Executive signature", 8], [/Agreement Executed/, "Executed", 9],
+      [/Amendment/, "Amendment", 10], [/Delinquent/, "Delinquent", 10]]}};
+  const d = defs[st.wf], stageOf = s => d.stages.find(([re]) => re.test(s));
+  const links = {}, dwell = {}, nodes = {};
+  d.items.forEach(doc => { const h = (doc.history || []).map(x => ({...x, t: gearsDate(x.at), sg: stageOf(x.status)})).filter(x => x.sg);
+    const path = []; h.forEach(x => { const last = path[path.length - 1]; if (!last || (x.sg[2] > last.sg[2])) path.push(x); });
+    path.forEach(x => nodes[x.sg[1]] = x.sg[2]);
+    for (let k = 0; k + 1 < path.length; k++) { const key = path[k].sg[1] + "→" + path[k + 1].sg[1]; links[key] = (links[k] = 0, (links[key] || 0) + 1); }
+    for (let k = 0; k + 1 < h.length; k++) if (h[k].t && h[k + 1].t) (dwell[h[k].status] ||= []).push(days(h[k].t, h[k + 1].t)); });
+  delete links[0];
+  const N = Object.entries(nodes).map(([label, col]) => ({id: label, label, col,
+    color: /Sent back|Denied|Delinquent/.test(label) ? "var(--serious)" : /Paid|Complete$|Executed/.test(label) ? "var(--good)" : "var(--text-2)"}));
+  const L = Object.entries(links).filter(([k]) => k.includes("→")).map(([k, v]) => { const [s, t] = k.split("→"); return {s, t, v}; });
+  const dw = Object.entries(dwell).map(([s, a]) => ({label: s, v: median(a), n: a.length})).filter(x => x.n >= 3).sort((a, b) => b.v - a.v);
+  return `<h2>Workflows · FY${FY}</h2><p class="sub">How documents move through GEARS, from every document's status history. Bands are documents; a band dropping out of a column is a document still at that step. Forward steps only: a send-back shows as its own branch.</p>
+  <div class="filters">${Object.entries({invoice: "Invoices", qtr: "Progress reports", grant: "Grants"}).map(([k, v]) => `<button class="tg ${st.wf === k ? "on" : ""}" data-wf="${k}">${v}</button>`).join("")}</div>
+  <div class="card"><h3>${d.title}: ${d.items.length} documents</h3>
+    ${sankey(N, L, {h: 430, colorOf: (l, s, t) => /Sent back|Denied|Delinquent/.test(t.label) ? "var(--serious)" : /Paid|Complete$|Executed/.test(t.label) ? "var(--good)" : "var(--p-EDUC)", unit: " documents"})}</div>
+  <div class="card"><h3>Time spent at each step</h3><p class="sub">Median days a ${d.title.toLowerCase().replace(/s$/, "")} sits at a status before it moves on. Hover for how many documents passed through.</p>
+    ${hbars(dw.map(x => ({label: x.label, v: x.v, color: /Modifications|Required/.test(x.label) ? "var(--serious)" : "var(--p-EDUC)", tip: `${x.n} documents`})), {fmt: v => v < 1 ? Math.round(v * 24) + " h" : v.toFixed(1) + " d", w: 1180, labW: 330})}
+    ${tableToggle("t-dw", `<table><thead><tr><th>Status</th><th class="num">Median days</th><th class="num">Documents</th></tr></thead><tbody>${dw.map(x => `<tr><td>${esc(x.label)}</td><td class="num">${x.v.toFixed(1)}</td><td class="num">${x.n}</td></tr>`).join("")}</tbody></table>`)}</div>`;
+}
+
+function orgsView() {
+  // one program filter for the whole Organizations section: table, invoice grid and QTR grid
+  const op = st.orgProg, IA = fyI(), G = fyG().filter(g => !op || g.program === op), I = fyI().filter(i => !op || i.prog === op),
+    Q = fyQ().filter(q => !op || q.prog === op), ins = {};
+  D.compliance.insurance.forEach(x => { const r = x.tier === "expired" ? 0 : (GGM.rules.insTiers(S).indexOf(+x.tier) + 1 || 5); if (!(x.org in ins) || r < ins[x.org].r) ins[x.org] = {r, tier: x.tier, reason: x.reason}; });
+  const names = [...new Set([...G.map(g => g.organization), ...I.map(i => i.org)])];
+  // organization records by their GEARS id (org_guid), not by name: GEARS shortens some register names
+  // a name match is only the fallback for an organization with no grant this year
+  const lco = x => String(x || "").trim().toLowerCase();
+  const metaByGuid = Object.fromEntries(M.orgs.map(o => [lco(o.guid), o])), metaByName = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  const guidOfName = {}; G.forEach(g => { if (g.org_guid) guidOfName[g.organization] ||= lco(g.org_guid); });
+  const orgMetaOf = name => metaByGuid[guidOfName[name]] || metaByName[name] || {};
+  const insByGuid = {}; D.compliance.insurance.forEach(x => { const k = lco(x.guid), r = x.tier === "expired" ? 0 : (GGM.rules.insTiers(S).indexOf(+x.tier) + 1 || 5);
+    if (k && (!(k in insByGuid) || r < insByGuid[k].r)) insByGuid[k] = {r, tier: x.tier, reason: x.reason}; });
+  let rows = names.map(o => { const gs = G.filter(g => g.organization === o), is = I.filter(i => i.org === o), qs = Q.filter(q => q.org === o);
+    const award = gs.reduce((s, g) => s + g.award, 0), sp = gs.filter(g => g.spent != null), spent = sp.reduce((s, g) => s + g.spent, 0);
+    const ws = is.filter(i => i.onTime != null), pd = is.filter(i => i.sub && i.paid).map(i => days(i.sub, i.paid));
+    const mg = gs.filter(g => g.matchCommitted != null);
+    const meta = orgMetaOf(o);
+    return {o, county: meta.county || "", grants: gs.length, award, spent: sp.length ? spent : null, used: sp.length && award ? spent / award : null,
+      match: mg.length ? gs.reduce((s, g) => s + (g.matchProvided || 0), 0) : null, matchCom: mg.reduce((s, g) => s + g.matchCommitted, 0),
+      inv: is.length, blocked: is.filter(i => i.blocked).length, ontime: ws.length ? ws.filter(i => i.onTime).length / ws.length : null,
+      pay: pd.length ? median(pd) : null, back: is.length ? is.filter(i => i.sentBack).length / is.length : null,
+      qtr: qs.length, qOn: qs.filter(q => q.onTime != null).length ? qs.filter(q => q.onTime).length / qs.filter(q => q.onTime != null).length : null, ins: insByGuid[lco(meta.guid)] || ins[o], vlct: !!((meta || {}).insurance || {}).vlct}; });
+  const [sk, sd] = st.osort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
+  const th = (k, l, num) => `<th class="s ${num ? "num" : ""}" data-os="${k}">${l}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const rate = (v, good = .9, ok = .7) => v == null ? '<span class="muted">—</span>' : `<span class="pill ${v >= good ? "good" : v >= ok ? "warn" : "bad"}">${v >= good ? "✓" : v >= ok ? "!" : "✕"} ${Math.round(v * 100)}%</span>`;
+  // heat grid: GRANT × month, invoices. ✓ = submitted (a small ? marks something to know: late,
+  // sent back, blocked detail); otherwise the due rule decides (views/settings.js, this person's settings).
+  const hp = op, R = GGM.rules, NOT_SUB = /in process|modifications required/i;
+  const todayU = R.localToday();
+  const fmtU = d => d ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toLocaleDateString() : "";
+  const HG = fyG().filter(g => (!hp || g.program === hp) && (R.firstExecution(g.history) || IA.some(i => i.grant === g)))
+    .sort((a, b) => a.organization.localeCompare(b.organization) || a.num.localeCompare(b.num));
+  const q = () => `<sup class="q"></sup>`;
+  // Reports GEARS links to no grant yet: never assigned by number (D-27). A grant whose period
+  // has none linked but an unlinked one with its program-organization-year shows "?": exists, needs review.
+  const lc = x => String(x || "").trim().toLowerCase(), ukey = (p, org, fy, tok) => `${p}|${lc(org)}|${fy}|${tok}`, orphan = {};
+  IA.filter(i => !i.grant).forEach(i => { const p = i.num.split("-"); (orphan[ukey(p[0], p[4], p[3], p[2])] ||= []).push(i); });
+  M.qtrs.filter(x => x.fy === FY && !x.grant).forEach(x => { const p = x.num.split("-"); (orphan[ukey(p[0], p[3], p[2], p[1])] ||= []).push(x); });
+  const orphansFor = (g, tok) => [g.program].concat(g.program === "TRCC" ? ["EDUC"] : []).flatMap(pp => orphan[ukey(pp, g.orgCode, g.fiscal_year, tok)] || []);
+  // Extra (Ext) invoices: rare, opened by SHSO; a column only when one exists, never "missing"
+  const isExt = i => /-INV-Ext-/i.test(i.num), hasExt = HG.some(g => IA.some(i => i.grant === g && isExt(i)));
+  const extCell = g => { const xs = IA.filter(i => i.grant === g && isExt(i)); if (!xs.length) return `<td class="c c-none"></td>`;
+    const sub = xs.find(i => !NOT_SUB.test(i.status)), head = `${esc(g.num)}<br>Extra invoice (opened by SHSO; optional, no due date)`;
+    return `<td class="c ${sub ? "c-on" : "c-open"}" data-tip="${head}<br>${xs.map(i => esc(i.num + ": " + i.status)).join("<br>")}">${sub ? "✓" : "◷"}</td>`; };
+  // One cell of a timeliness grid (invoice month or quarterly report): the documents for that period,
+  // the period's last day, a label for the tooltip, and what the document is called.
+  const tcell = (g, xs, close, label, noun, orph = []) => {
+    const ex = R.firstExecution(g.history), due = R.dueFor(close, ex, R.freezes(g.history), S);
+    const head = `${esc(g.num)}<br>${esc(g.organization)} · ${label}`;
+    const sub = xs.find(i => !NOT_SUB.test(i.status)), open = xs.find(i => NOT_SUB.test(i.status));
+    const td = (cls, sym, notes) => `<td class="c ${cls}" data-tip="${head}<br>${notes.map(esc).join("<br>")}">${sym}${cls.includes("has-q") ? q() : ""}</td>`;
+    const dueEnd = due && new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), 23, 59);
+    if (sub) {
+      const notes = [`Submitted${sub.sub ? " " + sub.sub.toLocaleDateString() : ""} · ${sub.status}`], flags = [];
+      if (due) notes.push(`Due ${fmtU(due)}`);
+      if (sub.sub && dueEnd && sub.sub > dueEnd)
+        flags.push(`Submitted ${Math.round(days(new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()), sub.sub))} days after the due date`);
+      if (sub.sentBack) flags.push("Sent back for modifications at least once");
+      if (sub.blocked) notes.push("Detail blocked by the GEARS error: status from the report only");   // GEARS' problem, not the grantee's: no ?
+      return td("c-on" + (flags.length ? " has-q" : ""), "✓", notes.concat(flags));
+    }
+    if (open && /modifications required/i.test(open.status)) return td("c-late has-q", "!", [`Sent back to the grantee: ${open.status}`]);
+    if (!xs.length && orph.length) return td("c-open has-q", "?", [`Needs review: ${orph.map(x => x.num + " (" + x.status + ")").join(", ")} exists in GEARS`,
+      "but GEARS does not link it to a grant yet (the grant's side panel was read before it was created).", "Not counted as missing or late. It is linked when the next update run re-reads the grant page."]);
+    if (close > todayU) return `<td class="c c-none"></td>`;                 // period not over yet
+    if (!ex) return td("c-none", "·", ["Not due: the agreement is not executed"]);
+    if (!due) return td("c-open has-q", "◷", ["Not due yet: an amendment is in process (due dates are frozen)"]);
+    const late = Math.round((todayU - due) / 864e5);
+    if (late <= 0) return td("c-open", "◷", [open ? `In process in GEARS, due ${fmtU(due)}` : `Not submitted, due ${fmtU(due)}`]);
+    const tier = R.lateTier(late, S);
+    return td(tier === "WARNING" ? "c-late" : "c-bad", "!", [`${open ? "In process, not submitted" : `No ${noun} in GEARS`} · ${late} days late (${tier.toLowerCase()})`, `Due ${fmtU(due)}`]);
+  };
+  const cell = (g, m) => {
+    const cy = m >= 10 ? +FY - 1 : +FY;
+    return tcell(g, IA.filter(i => i.grant === g && i.mo === m), new Date(Date.UTC(cy, m, 0)), `${MON3[m - 1]} ${cy}`, "invoice", orphansFor(g, MON3[m - 1]));
+  };
+  // quarterly reports: QTR1–QTR4, plus the final report (QTR5, due like QTR4) when Settings requires it
+  const QS = S.scope.finalReport ? [1, 2, 3, 4, 5] : [1, 2, 3, 4], QEND = {1: 12, 2: 3, 3: 6, 4: 9, 5: 9};
+  const qOf = g => M.qtrs.filter(x => x.fy === FY && x.grant === g)
+    .map(x => ({...x, blocked: !!x.detail_blocked}));
+  const qcell = (g, n) => {
+    const y = QEND[n] === 12 ? +FY - 1 : +FY;
+    return tcell(g, qOf(g).filter(x => x.q === n), new Date(Date.UTC(y, QEND[n], 0)), n === 5 ? "final report (QTR5)" : `QTR${n} report`, "report", orphansFor(g, "QTR" + n));
+  };
+  return `<h2>Organizations · FY${FY}</h2><p class="sub">${rows.length} organizations${op ? ` with ${op} grants` : ""}. Click a column to sort. On time = submitted in GEARS by the 7th of the month after the period.</p>
+  <div class="filters orgbar"><span class="muted">Program (whole page):</span><button class="tg ${!op ? "on" : ""}" data-op="">All</button>${PROGS.map(p => `<button class="tg ${op === p ? "on" : ""}" data-op="${p}">${p}</button>`).join("")}</div>
+  <div class="card"><div class="chead"><h3>${op ? op + " grants" : "All programs"}</h3></div><div class="scroll"><table><thead><tr>${th("o", "Organization")}${th("county", "County")}${th("grants", "Grants", 1)}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}${th("match", "Match provided", 1)}
+    ${th("inv", "Invoices", 1)}${th("ontime", "Invoices on time")}${th("pay", "Days to pay", 1)}${th("back", "Sent back")}${th("qtr", "QTRs", 1)}${th("qOn", "QTRs on time")}<th>Insurance</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(r.o)}</td><td>${esc(r.county)}</td><td class="num">${r.grants}</td><td class="num">${kmoney(r.award)}</td><td class="num">${r.spent == null ? "—" : kmoney(r.spent)}</td>
+      <td>${r.used == null ? "" : `<div class="bar" data-tip="${Math.round(r.used * 100)}% of award spent"><i style="width:${Math.min(100, r.used * 100)}%"></i></div>`}</td>
+      <td class="num">${r.match == null ? "—" : `<span data-tip="${money(r.match)} of ${money(r.matchCom)} committed">${kmoney(r.match)}</span>`}</td>
+      <td class="num">${r.inv}${r.blocked ? ` <span class="pill none" title="detail blocked by GEARS">✕${r.blocked}</span>` : ""}</td><td>${rate(r.ontime)}</td><td class="num">${r.pay == null ? "—" : Math.round(r.pay)}</td>
+      <td>${r.back == null ? "" : `<span class="mono">${Math.round(r.back * 100)}%</span>`}</td><td class="num">${r.qtr}</td><td>${rate(r.qOn)}</td>
+      <td>${r.vlct ? '<span class="pill good" data-tip="Insured through the Vermont League of Cities &amp; Towns (box checked in GEARS): no policy notices">✓ VLCT</span>' : r.ins ? `<span class="pill ${r.ins.tier === "expired" ? "bad" : "warn"}" data-tip="${esc(r.ins.reason)}">${r.ins.tier === "expired" ? "✕ expired" : "! " + r.ins.tier + "d"}</span>` : '<span class="pill good">✓</span>'}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  <div class="card heat"><div class="chead"><h3>Invoice timeliness by month${hp ? " · " + hp : ""}</h3></div>
+    <div class="legend"><span><span class="sw c-on"></span>✓ submitted</span><span><sup class="q"></sup>something to know: hover for why</span><span><span class="sw c-open"></span>◷ not due yet</span><span><span class="sw c-late"></span>! late (warning) or sent back</span><span><span class="sw c-bad"></span>! late (escalation / overdue)</span><span>· not executed</span><span>? exists in GEARS, not linked to a grant yet</span></div>
+    <div class="scroll"><table><thead><tr><th>Grant</th>${FYM.map(m => `<th style="text-align:center">${MON3[m - 1]}</th>`).join("")}${hasExt ? '<th style="text-align:center" data-tip="Extra invoice: opened by SHSO when a grantee missed a claim. Optional, never counted as missing.">Ext</th>' : ""}</tr></thead><tbody>
+    ${HG.map(g => `<tr><td class="org" title="${esc(g.num)} · ${esc(g.organization)}"><span class="mono" style="font-size:11px">${esc(g.num)}</span> <span class="muted" style="font-size:11px">· ${esc(g.organization)}</span></td>${FYM.map(m => cell(g, m)).join("")}${hasExt ? extCell(g) : ""}</tr>`).join("") || `<tr><td colspan="13" class="muted">No executed grants for this selection.</td></tr>`}</tbody></table></div></div>
+  <div class="card heat"><div class="chead"><h3>QTR timeliness by quarter${hp ? " · " + hp : ""}</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">Same grants as the invoice grid</span></div>
+    <div class="legend"><span><span class="sw c-on"></span>✓ submitted</span><span><sup class="q"></sup>something to know: hover for why</span><span><span class="sw c-open"></span>◷ not due yet</span><span><span class="sw c-late"></span>! late (warning) or sent back</span><span><span class="sw c-bad"></span>! late (escalation / overdue)</span><span>? exists in GEARS, not linked to a grant yet</span></div>
+    <div class="scroll"><table><thead><tr><th>Grant</th>${QS.map(n => `<th style="text-align:center">${n === 5 ? "Final" : "Q" + n}</th>`).join("")}</tr></thead><tbody>
+    ${HG.map(g => `<tr><td class="org" title="${esc(g.num)} · ${esc(g.organization)}"><span class="mono" style="font-size:11px">${esc(g.num)}</span> <span class="muted" style="font-size:11px">· ${esc(g.organization)}</span></td>${QS.map(n => qcell(g, n)).join("")}</tr>`).join("") || `<tr><td colspan="6" class="muted">No executed grants for this selection.</td></tr>`}</tbody></table></div></div>`;
+}
+
+function grantsView() {
+  const q = st.gq.toLowerCase(), I = M.invoices, Q = M.qtrs;
+  let rows = fyG().filter(g => (!st.gprog || g.program === st.gprog) && (!st.gstat || g.status === st.gstat) && (!q || (g.num + " " + g.organization + " " + (g.project_title || "")).toLowerCase().includes(q)))
+    .map(g => { const is = I.filter(i => i.grant === g), qs = Q.filter(x => x.grant === g);
+      return {...g, inv: is.length, paid: is.filter(i => i.status === "Payment Processed").length, late: is.filter(i => i.onTime === false).length,
+        back: is.filter(i => i.sentBack).length, qtr: qs.length, used: g.spent != null && g.award ? g.spent / g.award : null}; });
+  const [sk, sd] = st.gsort; rows.sort((a, b) => ((a[sk] ?? -1) > (b[sk] ?? -1) ? 1 : (a[sk] ?? -1) < (b[sk] ?? -1) ? -1 : 0) * sd);
+  const th = (k, l, num) => `<th class="s ${num ? "num" : ""}" data-gs="${k}">${l}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const stats = [...new Set(fyG().map(g => g.status))].sort();
+  const sp = s => /Executed/.test(s) ? "good" : /Denied|Delinquent/.test(s) ? "bad" : "info";
+  return `<h2>Grants · FY${FY}</h2><p class="sub">${rows.length} grants. Click a column to sort; open any grant in GEARS from its number.</p>
+  <div class="filters"><input type="search" id="gq" placeholder="Search grant, organization, project" value="${esc(st.gq)}">
+    <select id="gprog"><option value="">All programs</option>${PROGS.map(p => `<option ${st.gprog === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+    <select id="gstat"><option value="">All statuses</option>${stats.map(s => `<option ${st.gstat === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
+  <div class="card"><div class="scroll"><table><thead><tr>${th("num", "Grant")}${th("organization", "Organization")}${th("program", "Prog")}${th("status", "Status")}${th("award", "Awarded", 1)}${th("spent", "Spent", 1)}${th("used", "Used")}
+    ${th("matchCommitted", "Match committed", 1)}${th("matchProvided", "Match provided", 1)}${th("totalProject", "Total project", 1)}
+    ${th("inv", "Invoices", 1)}${th("late", "Late", 1)}${th("back", "Sent back", 1)}${th("qtr", "QTRs", 1)}</tr></thead><tbody>
+    ${rows.map(g => `<tr><td class="mono" style="white-space:nowrap"><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.num)}</a></td><td>${esc(g.organization)}<div class="muted" style="font-size:12px">${esc(g.project_title || "")}</div></td>
+      <td><span class="sw" style="background:${pcol(g.program)}"></span>${g.program}</td><td><span class="pill ${sp(g.status)}">${esc(g.status)}</span></td>
+      <td class="num">${g.award ? money(g.award) : "—"}${g.amended ? `<div class="muted" style="font-size:11.5px;white-space:nowrap" data-tip="Amendment ${esc(g.amendNo)}: ${money(g.original)} → ${money(g.award)}">${esc(g.amendNo)} · was ${money(g.original)}</div>` : g.amendNo ? `<div class="muted" style="font-size:11.5px">${esc(g.amendNo)} · no $ change</div>` : ""}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}${g.spentSource === "financial report" ? `<div class="muted" style="font-size:11.5px" data-tip="GEARS blocks this grant's invoices: the figure is the SHSO Financial Report">Financial Report</div>` : ""}${g.flags.length ? `<div><span class="pill warn" data-tip="${g.flags.map(f => esc(f.text)).join("<br>")}">⚠ review</span></div>` : ""}</td>
+      <td>${g.used == null ? "" : `<div class="bar" data-tip="${Math.round(g.used * 100)}% of award spent"><i style="width:${Math.min(100, g.used * 100)}%;background:${pcol(g.program)}"></i></div>`}</td>
+      <td class="num">${g.matchCommitted == null ? "—" : money(g.matchCommitted)}</td><td class="num">${g.matchProvided == null ? "—" : money(g.matchProvided)}</td><td class="num">${g.totalProject == null ? "—" : money(g.totalProject)}</td>
+      <td class="num">${g.paid}/${g.inv}</td><td class="num">${g.late || ""}</td><td class="num">${g.back || ""}</td><td class="num">${g.qtr}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+
+/* ═══ funding map ═══════════════════════════════════════════════════ */
+// Where the money goes: counties shaded by total awarded (one hue, light → dark), one circle per
+// organization at its town (area = awarded, colour = its main program). Statewide agencies and
+// out-of-state organizations have no single place: they are listed beside the map. Geography is
+// static public Census data (views/vt_geo.js); nothing is fetched.
+const TOWN_ALIAS = {"bonville": "winhall", "bondville": "winhall", "manchester center": "manchester", "barre town": "barre",
+  "ascutney": "weathersfield", "morrisville": "morristown", "white river junction": "hartford", "essex junction": "essex",
+  "saint johnsbury": "st. johnsbury", "saint albans": "st. albans city", "wrj": "hartford"};
+function placeOf(o) {
+  const T = (window.VT_GEO || {}).towns || {}, lc = s => String(s || "").trim().toLowerCase();
+  const name = lc(o.name), city = lc(o.city);
+  const own = /^city of (.+)$/.exec(name) || /^town of (.+)$/.exec(name);
+  const tries = [];
+  if (own) tries.push(name.startsWith("city of") ? own[1] + " city" : own[1]);
+  if (city) tries.push(TOWN_ALIAS[city], name.startsWith("town of") ? city : city + " city", city);
+  for (const k of tries.filter(Boolean)) if (T[k]) return {x: T[k].p[0], y: T[k].p[1], town: T[k].n, how: "town"};
+  return null;
+}
+function mapView() {
+  const G = fyG().filter(g => !st.mapProg || g.program === st.mapProg), geo = window.VT_GEO;
+  if (!geo) return `<p>Map data missing (views/vt_geo.js).</p>`;
+  const lcm = x => String(x || "").trim().toLowerCase();
+  const metaByGuidM = Object.fromEntries(M.orgs.map(o => [lcm(o.guid), o])), metaByNameM = Object.fromEntries(M.orgs.map(o => [o.name, o]));
+  const byOrg = {};
+  G.forEach(g => { const o = byOrg[g.organization] ||= {name: g.organization, guid: lcm(g.org_guid), grants: [], award: 0, spent: 0, prog: {}};
+    o.grants.push(g); o.award += g.award || 0; o.spent += g.spent || 0; o.prog[g.program] = (o.prog[g.program] || 0) + (g.award || 0); });
+  const orgs = Object.values(byOrg).map(o => { const m = metaByGuidM[o.guid] || metaByNameM[o.name] || {}, pl = placeOf({name: o.name, city: m.city});
+    const main = Object.entries(o.prog).sort((a, b) => b[1] - a[1])[0]?.[0] || "EDUC";
+    return {...o, city: m.city || "", county: m.county || "", main, place: pl}; });
+  const placed = orgs.filter(o => o.place && o.county !== "Statewide"), unplaced = orgs.filter(o => !o.place || o.county === "Statewide");
+  // county totals: organizations placed in that county (Census county of their town)
+  const fipsName = Object.fromEntries(geo.counties.map(c => [c.fips, c.name]));
+  const townCounty = o => { const t = Object.values(geo.towns).find(t => t.n === o.place.town); return t ? fipsName[t.c] : o.county; };
+  const C = {}; placed.forEach(o => { const c = townCounty(o); const x = C[c] ||= {award: 0, spent: 0, orgs: 0, grants: 0};
+    x.award += o.award; x.spent += o.spent; x.orgs++; x.grants += o.grants.length; });
+  const measure = st.mapBy === "spent" ? "spent" : "award";
+  const max = Math.max(1, ...Object.values(C).map(x => x[measure]));
+  const RAMP = ["#e8f1fc", "#c3dcf7", "#8fbdef", "#5797e0", "#2a6fc4"];      // one hue, light → dark
+  const step = v => v > 0 ? RAMP[Math.min(4, Math.floor(v / max * 5 - 1e-9))] : "var(--surface2)";
+  const rmax = Math.max(1, ...placed.map(o => o.award)), rad = v => 5 + 22 * Math.sqrt((v || 0) / rmax);
+  // organizations in the same town sit on a small ring so none hides another
+  const atTown = {}; placed.forEach(o => (atTown[o.place.town] ||= []).push(o));
+  Object.values(atTown).forEach(L => L.sort((a, b) => b.award - a.award).forEach((o, i) => {
+    const a = i * 2.4, r = i ? 9 + 4 * Math.sqrt(i) : 0; o.cx = o.place.x + r * Math.cos(a); o.cy = o.place.y + r * Math.sin(a); }));
+  const tipOrg = o => `<b>${esc(o.name)}</b><br>${esc(o.place ? o.place.town : o.city || "")}${o.county ? " · " + esc(o.county) : ""}<br>Awarded ${money(o.award)} · spent ${money(o.spent)}`
+    + o.grants.slice(0, 8).map(g => `<br>${esc(g.num)} · ${esc(g.program)}<br>&nbsp;&nbsp;${esc(g.project_title || "")} · ${money(g.award)}`).join("")
+    + (o.grants.length > 8 ? `<br>… ${o.grants.length - 8} more` : "");
+  const sel = st.mapSel && orgs.find(o => o.name === st.mapSel);
+  const svg = `<svg viewBox="0 0 ${geo.w} ${geo.h}" class="vtmap" role="img" aria-label="Vermont: awarded by county and organization">
+    ${geo.counties.map(c => { const x = C[c.name]; return `<path d="${c.d}" fill="${step(x ? x[measure] : 0)}" stroke="var(--surface)" stroke-width="1.5"
+      data-tip="<b>${esc(c.name)} County</b><br>${x ? `Awarded ${money(x.award)} · spent ${money(x.spent)}<br>${x.orgs} organization(s), ${x.grants} grant(s)` : "No grants placed here"}"/>`; }).join("")}
+    ${geo.counties.map(c => { const nums = c.d.match(/-?\d+(\.\d+)?/g).map(Number), xs = nums.filter((_, i) => !(i % 2)), ys = nums.filter((_, i) => i % 2);
+      return `<text x="${(Math.min(...xs) + Math.max(...xs)) / 2}" y="${(Math.min(...ys) + Math.max(...ys)) / 2}" class="cname">${esc(c.name)}</text>`; }).join("")}
+    ${[...placed].sort((a, b) => b.award - a.award).map(o => `<circle cx="${o.cx.toFixed(1)}" cy="${o.cy.toFixed(1)}" r="${rad(o.award).toFixed(1)}"
+      fill="${pcol(o.main)}" fill-opacity="${sel && sel !== o ? .35 : .8}" stroke="var(--surface)" stroke-width="2" class="pin" data-mo="${esc(o.name)}" data-tip="${esc(tipOrg(o))}"/>`).join("")}
+  </svg>`;
+  const total = orgs.reduce((s, o) => s + o.award, 0), totalSpent = orgs.reduce((s, o) => s + o.spent, 0);
+  const countyRows = Object.entries(C).sort((a, b) => b[1][measure] - a[1][measure]);
+  return `<h2>Funding map · FY${FY}</h2><p class="sub">Where the money goes: ${money(total)} awarded, ${money(totalSpent)} spent, ${orgs.length} organizations, ${G.length} grants. Counties are shaded by ${measure === "spent" ? "spending" : "award"}; each circle is an organization at its town (area = award, colour = its main program). Hover for names and projects, click a circle for its grants.</p>
+  <div class="filters"><span class="muted">Program</span>${[["", "All"], ...PROGS.map(p => [p, p])].map(([v, l]) => `<button class="tg ${(st.mapProg || "") === v ? "on" : ""}" data-mp="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:14px">Shade counties by</span>${[["award", "Awarded"], ["spent", "Spent"]].map(([v, l]) => `<button class="tg ${measure === v ? "on" : ""}" data-mb="${v}">${l}</button>`).join("")}</div>
+  <div class="mapgrid"><div class="card">${svg}
+      <div class="legend" style="margin-top:8px"><span>${measure === "spent" ? "Spent" : "Awarded"} by county:</span>${RAMP.map((c, i) => `<span><span class="sw" style="background:${c}"></span>${kmoney(max * i / 5)}–${kmoney(max * (i + 1) / 5)}</span>`).join("")}</div>
+      <div class="legend">${PROGS.map(p => `<span><span class="sw" style="background:${pcol(p)};border-radius:50%"></span>${esc(PNAME[p])}</span>`).join("")}<span class="muted">circle area = awarded</span></div></div>
+    <div>
+      ${sel ? `<div class="card" id="mapsel"><h3>${esc(sel.name)}</h3><p class="sub">${esc(sel.place ? sel.place.town : sel.city)} · ${esc(sel.county)} · awarded ${money(sel.award)} · spent ${money(sel.spent)}</p>
+        <table><thead><tr><th>Grant</th><th>Project</th><th class="num">Awarded</th><th class="num">Spent</th></tr></thead><tbody>
+        ${sel.grants.map(g => `<tr><td class="mono"><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.num)}</a></td><td>${esc(g.project_title || "")}</td><td class="num">${money(g.award)}</td><td class="num">${g.spent == null ? "—" : money(g.spent)}</td></tr>`).join("")}
+        </tbody></table><p style="margin:8px 0 0"><a href="#" data-mo="">clear selection</a></p></div>` : ""}
+      <div class="card"><h3>By county</h3><table><thead><tr><th>County</th><th class="num">Orgs</th><th class="num">Grants</th><th class="num">Awarded</th><th class="num">Spent</th></tr></thead><tbody>
+        ${countyRows.map(([c, x]) => `<tr><td>${esc(c)}</td><td class="num">${x.orgs}</td><td class="num">${x.grants}</td><td class="num">${kmoney(x.award)}</td><td class="num">${kmoney(x.spent)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="card"><h3>Statewide and out-of-state</h3><p class="sub">No single town: state agencies serve all of Vermont.</p><table><tbody>
+        ${unplaced.sort((a, b) => b.award - a.award).map(o => `<tr class="row" data-mo="${esc(o.name)}"><td>${esc(o.name)}<div class="muted" style="font-size:11.5px">${esc(o.county || o.city || "")} · ${o.grants.length} grant(s)</div></td><td class="num">${kmoney(o.award)}</td></tr>`).join("") || '<tr><td class="muted">None</td></tr>'}</tbody></table></div>
+    </div></div>`;
+}
+
+// Supervisors Report rows grouped by organization or grant, with per-month metrics: shared by the view and the exports
+function enfModel(progFilter, byGrant) {
+  const n = (r, k) => parseFloat(String(r[k] ?? "").replace(/[$,\s]/g, "")) || 0;
+  const DUI = Object.keys(D.supervisors[0] || {}).filter(k => /^DUI Arrests/.test(k));
+  // GEARS names the EE program "Enforcement Equipment <FY>"
+  const prog = r => { const w = String(r["Program Name"] || "").split(" ")[0]; return w === "Enforcement" ? "EE" : w; };
+  const isDRE = progFilter === "DRE";
+  const rows = D.supervisors.filter(r => (r["Program Name"] || "").includes(FY) && (!progFilter || prog(r) === progFilter));
+  // one invoice has several Supervisors rows (one per funding line): count each invoice once
+  const firstRow = new Set(), docs = new Set();
+  rows.forEach(r => { const d = String(r["Document Name"] || "").trim(); if (!docs.has(d)) { docs.add(d); firstRow.add(r); } });
+  const MONS = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Ext"];
+  const invByNum = Object.fromEntries(M.invoices.map(i => [i.num, i]));
+  const monthOf = r => (String(r["Document Name"] || "").split("-")[2] || "");
+  // the grant a monthly report belongs to: its invoice's grant, else the program-org-FY in its number
+  const grantOf = r => { const doc = String(r["Document Name"] || "").trim(), i = invByNum[doc];
+    if (i && i.grant) return i.grant.num;
+    const p = doc.split("-"); return p.length >= 5 ? `${p[0]}-${p[3]}-${p[4]} (no matching grant)` : doc; };
+  // EE grantees report patrol activity; DRE grantees report evaluations and tests. Each program gets
+  // its own columns; "EE + DRE" shows the patrol set (DRE rows then carry mostly hours and salaries).
+  const METRICS = isDRE ? [["Reports", r => firstRow.has(r) ? 1 : 0], ["Hours", r => n(r, "Total Hours")], ["Evaluations", r => n(r, "DRE Evaluations")],
+      ["Saliva swabs", r => n(r, "Saliva Roadside Swab Testing")], ["Evidentiary", r => n(r, "Evidentiary Tests")], ["Hand held", r => n(r, "Hand Held Tests")],
+      ["DRE processing h", r => n(r, "DRE Processing Hours")], ["Court h", r => n(r, "Court Hours")], ["Mileage", r => n(r, "Total Mileage")], ["Salaries", r => n(r, "Salaries Cost")]]
+    : [["Reports", r => firstRow.has(r) ? 1 : 0], ["Hours", r => n(r, "Hours Patrolled")], ["Stops", r => n(r, "Vehicles Stopped")],
+      ["DUI", r => DUI.reduce((s, k) => s + n(r, k), 0)], ["Speeding", r => n(r, "Speeding Violations")], ["Belt", r => n(r, "Safety Belt Violations")],
+      ["Device", r => n(r, "Portable Electronic Device Violations")], ["Warnings", r => n(r, "Warnings")], ["Salaries", r => n(r, "Salaries Cost")]];
+  const RATIO = isDRE ? ["Evaluations / 10 h", x => x.Hours ? (x.Evaluations / x.Hours * 10).toFixed(2) : "—"]
+                      : ["Stops / hour", x => x.Hours ? (x.Stops / x.Hours).toFixed(2) : "—"];
+  const zero = () => Object.fromEntries(METRICS.map(([k]) => [k, 0]));
+  const add = (x, r) => METRICS.forEach(([k, f]) => x[k] += f(r));
+  const groups = {};
+  rows.forEach(r => {
+    const org = (r["Agency Name"] || "").trim(), key = byGrant ? grantOf(r) : org;
+    const x = groups[key] ||= {key, org, prog: new Set(), all: zero(), m: {}};
+    x.prog.add(prog(r)); add(x.all, r); add(x.m[monthOf(r)] ||= zero(), r);
+  });
+  const lead = isDRE ? ["Evaluations", "DRE evaluations"] : ["Hours", "Hours patrolled"];
+  const A = Object.values(groups).sort((p, q) => q.all[lead[0]] - p.all[lead[0]] || q.all.Hours - p.all.Hours || p.key.localeCompare(q.key));
+  const T = zero(); A.forEach(x => METRICS.forEach(([k]) => T[k] += x.all[k]));
+  return {isDRE, METRICS, RATIO, MONS, A, T, lead, docs};
+}
+
+function enforceView() {
+  const {isDRE, METRICS, RATIO, MONS, A, T, lead, docs} = enfModel(st.enfProg, st.enfBy === "grant");
+  const second = isDRE ? ["DRE processing h", "DRE processing hours"] : ["DUI", "DUI arrests"];
+  const f = v => Math.round(v).toLocaleString();
+  const fmt = (k, v) => typeof v === "string" ? v : k === "Salaries" ? kmoney(v) : f(v);
+  const tile = (k, v, nn) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${nn}</div></div>`;
+  const spark = vals => { if (vals.every(v => !v)) return '<span class="muted">—</span>'; const mx = Math.max(...vals, 1), w = 72, h = 20;
+    const pts = vals.map((v, i) => `${Math.round(i * w / (vals.length - 1 || 1))},${Math.round(h - v / mx * (h - 2))}`).join(" ");
+    return `<svg width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>`; };
+  const cols = METRICS.map(([k]) => k).filter(k => k !== "Reports");
+  const detail = x => { const ms = MONS.filter(m => x.m[m]);
+    const line = (label, get, trend = true) => `<tr><td>${label}</td>${ms.map(m => { const v = get(x.m[m]); return `<td class="num">${v && v !== "—" ? fmt(label, v) : '<span class="muted">—</span>'}</td>`; }).join("")}
+      <td class="num" style="font-weight:600;background:var(--surface2)">${fmt(label, get(x.all))}</td><td>${trend ? spark(ms.map(m => +get(x.m[m]) || 0)) : ""}</td></tr>`;
+    return `<tr class="enf-detail"><td colspan="${cols.length + 4}"><div class="scroll"><table class="mini"><thead><tr><th>Metric</th>${ms.map(m => `<th class="num">${m}</th>`).join("")}<th class="num">YTD</th><th>Trend</th></tr></thead><tbody>
+      ${METRICS.map(([k]) => line(k, o => o[k])).join("")}${line(RATIO[0], RATIO[1], false)}</tbody></table></div></td></tr>`; };
+  const by = st.enfBy === "grant" ? "grant" : "org", unit = by === "grant" ? "grant" : "agency";
+  const tiles = isDRE
+    ? tile("DRE evaluations", f(T.Evaluations), "") + tile("Evidentiary tests", f(T.Evidentiary), "") + tile("Saliva swabs", f(T["Saliva swabs"]), "roadside")
+      + tile("Hours", f(T.Hours), "total reported") + tile("DRE processing", f(T["DRE processing h"]), "hours") + tile("Salaries cost", kmoney(T.Salaries), "reported")
+    : tile("Hours patrolled", f(T.Hours), "grant-funded") + tile("Vehicles stopped", f(T.Stops), "") + tile("DUI arrests", f(T.DUI), "patrol + checkpoints")
+      + tile("Speeding", f(T.Speeding), "violations") + tile("Phone / device", f(T.Device), "violations") + tile("Salaries cost", kmoney(T.Salaries), "reported");
+  const bars = key => hbars([...A].sort((p, q) => q.all[key] - p.all[key]).slice(0, 16).map(x => ({label: x.key, v: x.all[key], color: key === lead[0] ? "var(--p-EE)" : "var(--p-DRE)", tip: esc(x.org)})), {fmt: f});
+  return `<h2>Enforcement activity · FY${FY}</h2><p class="sub">From the Supervisors Report: what ${st.enfProg || "EE and DRE"} grantees reported on their monthly invoices (${docs.size} reports, ${A.length} ${by === "grant" ? "grants" : "agencies"}). Click a row for its months and trend.</p>
+  <div class="filters"><span class="muted">Program</span>${[["", "EE + DRE"], ["EE", "EE"], ["DRE", "DRE"]].map(([v, l]) => `<button class="tg ${st.enfProg === v ? "on" : ""}" data-ep="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:14px">Show by</span>${[["org", "Organization"], ["grant", "Grant"]].map(([v, l]) => `<button class="tg ${by === v ? "on" : ""}" data-eb="${v}">${l}</button>`).join("")}
+    <span class="muted" style="margin-left:auto">Export by month</span><button class="tg" data-ex="csv">CSV</button><button class="tg" data-ex="pdf">PDF</button></div>
+  <div class="tiles">${tiles}</div>
+  <div class="row2"><div class="card"><h3>${lead[1]} by ${unit}</h3>${bars(lead[0])}</div><div class="card"><h3>${second[1]} by ${unit}</h3>${bars(second[0])}</div></div>
+  <div class="card"><h3>All ${by === "grant" ? "grants" : "agencies"}</h3><div class="scroll"><table><thead><tr><th>${by === "grant" ? "Grant" : "Agency"}</th><th class="num">Reports</th>${cols.map(k => `<th class="num">${k}</th>`).join("")}<th class="num">${RATIO[0]}</th><th>Trend (${lead[0].toLowerCase()})</th></tr></thead><tbody>
+    ${A.map(x => { const open = st.enfOpen === by + "|" + x.key, ms = MONS.filter(m => x.m[m]);
+      return `<tr class="row" data-eo="${esc(by + "|" + x.key)}"><td style="white-space:nowrap">${open ? "▾" : "▸"} ${by === "grant" ? `<span class="mono">${esc(x.key)}</span><div class="muted" style="font-size:11.5px">${esc(x.org)} · ${[...x.prog].join("/")}</div>` : esc(x.key)}</td>
+      <td class="num">${f(x.all.Reports)}</td>${cols.map(k => `<td class="num">${fmt(k, x.all[k])}</td>`).join("")}<td class="num">${RATIO[1](x.all)}</td>
+      <td>${spark(ms.map(m => x.m[m][lead[0]]))}</td></tr>${open ? detail(x) : ""}`; }).join("")}
+    </tbody></table></div></div>`;
+}
+
+// Enforcement export: every organization or grant x metric x month (+ Ext, YTD), one section per program
+// (EE and DRE report different measures, so "EE + DRE" exports both sections, never a mixed set).
+function enfExport(kind) {
+  const byGrant = st.enfBy === "grant", level = byGrant ? "Grant" : "Organization";
+  const progs = st.enfProg ? [st.enfProg] : ["EE", "DRE"];
+  const sections = progs.map(p => ({p, ...enfModel(p, byGrant)})).filter(s => s.A.length);
+  const MONS = ["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Ext"];
+  const lines = s => [...s.METRICS.map(([k]) => [k, o => o[k]]), s.RATIO];
+  const val = (get, o) => { if (!o) return ""; const v = get(o); return typeof v === "string" ? (v === "—" ? "" : v) : Math.round(v * 100) / 100; };
+  const name = `GGM-enforcement-FY${FY}-${st.enfProg || "EE-DRE"}-by-${level.toLowerCase()}`;
+  const save = (blob, file) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  if (kind === "csv") {
+    // a leading = + - @ makes spreadsheets run a cell as a formula: prefix text cells with '
+    const cell = v => typeof v === "number" ? String(v) : `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+    const out = [["Fiscal year", "Program", level, "Organization", "Metric", ...MONS, "YTD"]];
+    sections.forEach(s => {
+      s.A.forEach(x => lines(s).forEach(([k, get]) => out.push([FY, s.p, x.key, x.org, k, ...MONS.map(m => val(get, x.m[m])), val(get, x.all)])));
+      lines(s).forEach(([k, get]) => k !== s.RATIO[0] && out.push([FY, s.p, "All", "", k, ...MONS.map(m => s.A.reduce((t, x) => t + (x.m[m] ? +get(x.m[m]) : 0), 0) || ""), val(get, s.T)]));
+    });
+    return save(new Blob(["﻿" + out.map(r => r.map(cell).join(",")).join("\r\n")], {type: "text/csv"}), name + ".csv");
+  }
+  const fmt = (k, v) => v === "" ? "–" : k === "Salaries" ? "$" + Math.round(v).toLocaleString() : typeof v === "number" ? Math.round(v).toLocaleString() : v;
+  const table = (s, x) => { const ms = MONS.filter(m => x.m[m]);
+    return `<table><thead><tr><th>Metric</th>${ms.map(m => `<th>${m}</th>`).join("")}<th>YTD</th></tr></thead><tbody>${lines(s).map(([k, get]) =>
+      `<tr><td>${esc(k)}</td>${ms.map(m => `<td>${esc(fmt(k, val(get, x.m[m])))}</td>`).join("")}<td><b>${esc(fmt(k, val(get, x.all)))}</b></td></tr>`).join("")}</tbody></table>`; };
+  const el = document.createElement("div");
+  el.innerHTML = `<style>.ep{font:10px system-ui,sans-serif;color:#000;background:#fff;padding:4px}.ep h1{font-size:15px;margin:0 0 2px}.ep h2{font-size:13px;margin:14px 0 4px;border-bottom:1px solid #999}
+    .ep h3{font-size:11px;margin:10px 0 2px}.ep .s{color:#555;margin:0 0 6px}.ep table{border-collapse:collapse;width:100%;margin-bottom:4px}.ep th,.ep td{border:1px solid #ccc;padding:2px 4px;text-align:right}
+    .ep th:first-child,.ep td:first-child{text-align:left}.ep th{background:#eee}.ep .b{page-break-inside:avoid}</style>
+    <div class="ep"><h1>Enforcement activity · FY${esc(FY)} · ${esc(st.enfProg || "EE and DRE")} · by ${level.toLowerCase()}</h1>
+    <p class="s">From the GEARS Supervisors Report (monthly invoices). Generated ${esc(new Date().toLocaleString())}.</p>
+    ${sections.map(s => `<h2>${esc(s.p)} · ${s.A.length} ${byGrant ? "grants" : "organizations"} · ${s.docs.size} reports</h2>
+      <div class="b"><h3>All ${byGrant ? "grants" : "organizations"} (year to date)</h3>${table(s, {all: s.T, m: Object.fromEntries(MONS.map(m => {
+        const o = Object.fromEntries(s.METRICS.map(([k]) => [k, s.A.reduce((t, x) => t + (x.m[m] ? x.m[m][k] : 0), 0)])); return [m, s.A.some(x => x.m[m]) ? o : null]; }).filter(([, o]) => o))})}</div>
+      ${s.A.map(x => `<div class="b"><h3>${esc(x.key)}${byGrant ? ` · ${esc(x.org)}` : ""}</h3>${table(s, x)}</div>`).join("")}`).join("")}</div>`;
+  html2pdf().set({margin: 8, filename: name + ".pdf", html2canvas: {scale: 2, backgroundColor: "#ffffff"},
+    jsPDF: {unit: "mm", format: "letter", orientation: "landscape"}, pagebreak: {mode: ["css"], avoid: ".b"}}).from(el).save();
+}
+
+/* ═══ FY closeout (Money flow) ════════════════════════════════════════
+   GEARS Financial Report totals vs STARS paid amounts per funding line (EA). STARS amounts are typed here
+   and saved on the GGM server (data/closeout/); the server builds the letters from the saved amounts. */
+const CL = {fy: "", state: null, server: false, edits: {}, signer: null, progs: new Set(PROGS), date: "", msg: "", run: "", runState: ""};
+const cnum = v => parseFloat(String(v ?? "").replace(/[$,\s]/g, "")) || 0;
+const cents = n => Number(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const r2 = n => Math.round(n * 100) / 100;
+
+// once a year, for the federal FY that just ended (Oct 1 - Sep 30)
+function closeBox() {
+  const fys = [...new Set((D.financial || []).map(r => String(r["Document Name"] || "").split("-")[1]))].filter(f => /^\d{4}$/.test(f || "")).sort().reverse();
+  if (!fys.length) return "";
+  const now = new Date(), past = String(now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1);
+  return `<div class="card"><div class="chead"><h3>Close out FY</h3><span class="muted" style="font-size:12.5px">GEARS Financial Report vs STARS paid amounts, then the closeout letters</span><span class="sp"></span>
+    ${fys.map(f => `<button class="tg ${f === past ? "on" : ""}" data-close="${f}">FY${f}${f === past ? " · just ended" : ""}</button>`).join("")}</div></div>`;
+}
+
+// one line per Document Name + EA, every matching Financial Report row summed (the server uses the same unit)
+function closeLines() {
+  const out = {};
+  (D.financial || []).forEach(r => {
+    const doc = String(r["Document Name"] || "").trim(), p = doc.split("-");
+    if (p[1] !== CL.fy || !PROGS.includes(p[0])) return;
+    const ea = String(r.EA || "").trim(), key = doc + "|" + ea;
+    const x = out[key] ||= {key, prog: p[0], doc, ea, grant: doc.replace(/^(.*-(?:GR|LU|MU)\d+)(?:-\d+)?$/, "$1"), org: String(r.Organization || "").trim(), fed: 0, match: 0};
+    x.fed += cnum(r["Total Monthly"]); x.match += cnum(r["Total Monthly Match"]);
+  });
+  return Object.values(out).sort((a, b) => a.prog.localeCompare(b.prog) || a.org.localeCompare(b.org) || a.grant.localeCompare(b.grant) || a.doc.localeCompare(b.doc) || a.ea.localeCompare(b.ea));
+}
+const starsOf = key => CL.edits[key] || (CL.state && CL.state.stars[key]) || {};
+function ccmp(x, s) {   // same rule as ggm/closeout.py compare(): GEARS minus STARS, equal to the cent
+  const f = s.fed ?? null, m = s.match ?? null;
+  const c = {dfed: f == null ? null : r2(x.fed - f), dmatch: m == null ? null : r2(x.match - m)};
+  c.status = f == null || m == null ? "missing" : Math.abs(c.dfed) >= 0.005 || Math.abs(c.dmatch) >= 0.005 ? "differs" : "ok";
+  return c;
+}
+const cdiff = d => d == null ? '<span class="muted">—</span>' : Math.abs(d) < 0.005 ? '<span class="muted">0.00</span>' : `<b style="color:var(--crit-ink)">${cents(d)}</b>`;
+const cstatus = s => s === "ok" ? '<span class="pill good">✓ matches</span>' : s === "differs" ? '<span class="pill warn">⚠ differs</span>' : '<span class="pill none">enter STARS</span>';
+// one letter per grant: missing if any of its funding lines lacks STARS, differs if any line differs (as ggm/closeout.py)
+const cgroups = L => { const g = new Map(); L.forEach(x => { if (!g.has(x.grant)) g.set(x.grant, []); g.get(x.grant).push(x); }); return [...g.entries()]; };
+const gstat = ls => { const s = ls.map(x => ccmp(x, starsOf(x.key)).status); return s.includes("missing") ? "missing" : s.includes("differs") ? "differs" : "ok"; };
+function ccounts(L) {
+  const G = cgroups(L), c = {grants: G.length, lines: L.length, ok: 0, differs: 0, missing: 0};
+  G.forEach(([, ls]) => c[gstat(ls)]++);
+  return {...c, letters: c.ok + c.differs};
+}
+const ccountsHtml = c => `${c.grants} grants (${c.lines} funding lines) · <span class="pill good">${c.ok} match</span> <span class="pill warn">${c.differs} differ</span> <span class="pill none">${c.missing} missing STARS</span>`;
+function csub(ls) {   // a grant with several funding sources: its totals, the figures its one letter states
+  const S = ls.map(x => starsOf(x.key)), sum = f => S.some(v => v[f] == null) ? null : r2(S.reduce((t, v) => t + v[f], 0));
+  const gf = r2(ls.reduce((t, x) => t + x.fed, 0)), gm = r2(ls.reduce((t, x) => t + x.match, 0)), sf = sum("fed"), sm = sum("match");
+  return `<td colspan="4" style="padding-left:24px">Grant total · ${ls.length} funding sources · one letter</td><td class="num">${cents(gf)}</td><td class="num">${sf == null ? "—" : cents(sf)}</td><td class="num">${cdiff(sf == null ? null : r2(gf - sf))}</td>
+    <td class="num">${cents(gm)}</td><td class="num">${sm == null ? "—" : cents(sm)}</td><td class="num">${cdiff(sm == null ? null : r2(gm - sm))}</td><td>${cstatus(gstat(ls))}</td>`;
+}
+function ctotalHtml(L) {
+  const t = {fed: 0, sf: 0, df: 0, match: 0, sm: 0, dm: 0};
+  L.forEach(x => { const s = starsOf(x.key), c = ccmp(x, s); t.fed += x.fed; t.match += x.match;
+    if (s.fed != null) { t.sf += s.fed; t.df += c.dfed; } if (s.match != null) { t.sm += s.match; t.dm += c.dmatch; } });
+  return `<tr style="font-weight:600;background:var(--surface2)"><td colspan="4">Total (${L.length} lines)</td><td class="num">${cents(t.fed)}</td><td class="num">${cents(t.sf)}</td><td class="num">${cdiff(r2(t.df))}</td>
+    <td class="num">${cents(t.match)}</td><td class="num">${cents(t.sm)}</td><td class="num">${cdiff(r2(t.dm))}</td><td></td></tr>`;
+}
+function crow(x) {
+  const s = starsOf(x.key), c = ccmp(x, s), v = n => n == null ? "" : cents(n);
+  return `<tr data-ck="${esc(x.key)}" data-cg="${esc(x.grant)}"><td>${x.prog}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.doc)}</td><td>${esc(x.org)}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.ea)}</td>
+    <td class="num">${cents(x.fed)}</td><td class="num"><input class="amt" data-cf="fed" value="${v(s.fed)}" inputmode="decimal" aria-label="STARS Fed Total ${esc(x.doc)} ${esc(x.ea)}"></td><td class="num" data-cd="fed">${cdiff(c.dfed)}</td>
+    <td class="num">${cents(x.match)}</td><td class="num"><input class="amt" data-cf="match" value="${v(s.match)}" inputmode="decimal" aria-label="STARS Match ${esc(x.doc)} ${esc(x.ea)}"></td><td class="num" data-cd="match">${cdiff(c.dmatch)}</td>
+    <td data-cs>${cstatus(c.status)}</td></tr>`;
+}
+const cdirty = () => Object.keys(CL.edits).length > 0 || !!CL.signer;
+const csaved = S => S && S.updated_at ? `Saved ${new Date(S.updated_at).toLocaleString()} by ${S.updated_by}.` : "Nothing saved yet for this FY.";
+function crunCtl() {
+  if (CL.run === "confirm") return `<span>Check GEARS for changes now? It takes a few minutes and publishes new data.</span> <button class="tg" data-clrun="go">Yes, start</button><button class="tg" data-clrun="no">Cancel</button>`;
+  if (CL.run === "running") return `<span class="muted">Update running… checking every 5 seconds.</span>`;
+  if (CL.run === "done") return `<span>Update finished: <b>${esc(CL.runState)}</b></span> <button class="tg" data-clrun="reload">Reload with the new numbers</button>`;
+  return `<button class="tg" data-clrun="ask">Check GEARS for changes now</button>`;
+}
+
+function closeoutView() {
+  const all = closeLines(), L = all.filter(x => CL.progs.has(x.prog)), S = CL.state || {stars: {}, signer: {}};
+  const signer = CL.signer || S.signer || {name: "", title: ""}, cyc = D.cycle || {}, c = ccounts(L);
+  const asof = cyc.last_success ? new Date(cyc.last_success).toLocaleString() : "unknown";
+  return `<h2>Close out FY${CL.fy}</h2><p class="sub"><a href="#" data-close="">← Money flow</a> · Each grant's funding lines (EA) from the SHSO Financial Report in GEARS, one letter per grant. Type the STARS amounts: STARS is the money actually paid, so the letters state the STARS amounts, and any difference from GEARS is flagged.</p>
+  <div class="card"><div class="chead"><h3>GEARS data</h3><span class="muted" style="font-size:12.5px">as of ${esc(asof)} · the Financial Report is read on every update run</span><span class="sp"></span>${CL.server ? crunCtl() : ""}</div>
+    ${CL.server ? "" : '<div class="note">Saving and letters need the GGM server (python -m ggm serve). Amounts typed on this page are not kept.</div>'}</div>
+  <div class="card"><div class="chead"><h3>Funding lines</h3>${PROGS.map(p => `<button class="tg ${CL.progs.has(p) ? "on" : ""}" data-cprog="${p}">${p} (${all.filter(x => x.prog === p).length})</button>`).join("")}
+    <span class="sp"></span><span id="clcounts">${ccountsHtml(c)}</span></div>
+    <div class="scroll"><table><thead><tr><th>Program</th><th>Grant</th><th>Organization</th><th>EA</th><th class="num">GEARS Total Reimbursed</th><th class="num">STARS Fed Total</th><th class="num">Difference</th>
+      <th class="num">GEARS Total Match</th><th class="num">STARS Match</th><th class="num">Difference</th><th>Status</th></tr></thead>
+    <tbody>${cgroups(L).map(([g, ls]) => ls.map(crow).join("") + (ls.length > 1 ? `<tr class="csub" data-cgt="${esc(g)}">${csub(ls)}</tr>` : "")).join("") || '<tr><td colspan="11" class="muted">No funding lines for this selection.</td></tr>'}</tbody><tfoot id="cltotal">${ctotalHtml(L)}</tfoot></table></div></div>
+  <div class="card"><div class="chead"><h3>Letters</h3></div>
+    <div class="filters"><label>Signer name <input id="clname" value="${esc(signer.name || "")}" maxlength="120"></label><label>Title <input id="cltitle" value="${esc(signer.title || "")}" maxlength="120"></label>
+      <label>Liquidation date <input type="date" id="cldate" value="${esc(CL.date)}"></label></div>
+    <div class="filters"><button class="tg" data-clsave ${CL.server ? "" : "disabled"}>Save</button>
+      <button class="tg" data-clletters ${CL.server ? "" : "disabled"}>Generate letters (<span id="clnletters">${c.letters}</span>)</button>
+      <span class="muted" id="clmsg">${esc(CL.msg || (cdirty() ? "Unsaved changes." : csaved(S)))}</span></div>
+    <div class="note">One letter per grant, stating the STARS totals of all its funding sources and listing every EA. A grant gets no letter until each of its funding lines has both STARS amounts. The download also holds a summary CSV: every funding line and each multi-source grant's total, both sides and the differences. Letters use the saved amounts, so save first.</div></div>`;
+}
+
+async function closeOpen(fy) {
+  Object.assign(CL, {fy, edits: {}, signer: null, msg: "", run: "", date: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)});
+  let r = null; try { r = await fetch(`../closeout/${fy}`, {cache: "no-store"}); } catch {}
+  CL.server = !!(r && r.ok);
+  CL.state = CL.server ? await r.json() : {stars: {}, signer: {name: "", title: ""}, updated_at: null};
+  render(); scrollTo(0, 0);
+}
+const cpost = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-GGM-Request": "1"}, body: JSON.stringify(body)});
+const cmsg = t => { CL.msg = t; const el = $("#clmsg"); if (el) el.textContent = t; };
+
+async function closeSave() {
+  const stars = Object.fromEntries(Object.entries(CL.edits).map(([k, s]) => [k, {fed: s.fed ?? null, match: s.match ?? null}]));
+  let r; try { r = await cpost(`../closeout/${CL.fy}`, {base: CL.state.updated_at || null, stars, ...(CL.signer ? {signer: CL.signer} : {})}); } catch { return cmsg("Could not reach the GGM server."); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) return cmsg((body.error || `Save failed (${r.status})`) + (r.status === 409 ? " Your unsaved amounts are still on screen." : ""));
+  Object.assign(CL, {state: body, edits: {}, signer: null, msg: "Saved."}); render();
+}
+async function closeLetters() {
+  if (cdirty()) return cmsg("Save first: letters use the saved amounts.");
+  cmsg("Generating letters…");
+  let r; try { r = await cpost(`../closeout/${CL.fy}/letters`, {programs: [...CL.progs], date: CL.date}); } catch { return cmsg("Could not reach the GGM server."); }
+  if (!r.ok) { const b = await r.json().catch(() => ({})); return cmsg(b.error || `Letters failed (${r.status})`); }
+  const counts = JSON.parse(r.headers.get("X-GGM-Letters") || "{}"), a = document.createElement("a");
+  a.href = URL.createObjectURL(await r.blob()); a.download = `FY${CL.fy} closeout letters.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  cmsg(`${counts.letters} letters generated (one per grant) · ${counts.differs} grants differ from GEARS · ${counts["missing STARS"]} grants missing STARS amounts (no letter).`);
+}
+async function closeRun(step) {
+  if (step === "ask" || step === "no") { CL.run = step === "ask" ? "confirm" : ""; return render(); }
+  if (step === "reload") { if (cdirty()) return cmsg("Save first: reloading discards unsaved amounts."); return (parent || window).location.reload(); }
+  let r; try { r = await cpost("../run/start", {mode: "update"}); } catch { return cmsg("Could not reach the GGM server."); }
+  if (!r.ok && r.status !== 409) { const b = await r.json().catch(() => ({})); CL.run = ""; render(); return cmsg(b.error || `Could not start (${r.status})`); }
+  CL.run = "running"; render();
+  const poll = async () => {
+    let s = null; try { s = await (await fetch("../run/status", {cache: "no-store"})).json(); } catch {}
+    if (s && !s.running) { const last = (s.runs || [])[0] || {}; CL.run = "done"; CL.runState = [last.state, last.error].filter(Boolean).join(": ") || "done"; return render(); }
+    setTimeout(poll, 5000);
+  };
+  setTimeout(poll, 5000);
+}
+function closeInput(t) {
+  if (t.id === "clname" || t.id === "cltitle") { CL.signer = {name: $("#clname").value, title: $("#cltitle").value}; return cmsg("Unsaved changes."); }
+  if (t.id === "cldate") { CL.date = t.value; return; }
+  const tr = t.closest("tr[data-ck]"), raw = t.value.replace(/[$,\s]/g, "");
+  if (raw !== "" && !/^-?\d+(\.\d+)?$/.test(raw)) { t.classList.add("bad"); return; }
+  t.classList.remove("bad");
+  const key = tr.dataset.ck, x = closeLines().find(l => l.key === key);
+  CL.edits[key] = {...starsOf(key), [t.dataset.cf]: raw === "" ? null : r2(parseFloat(raw))};
+  const c = ccmp(x, CL.edits[key]);
+  tr.querySelector('[data-cd="fed"]').innerHTML = cdiff(c.dfed); tr.querySelector('[data-cd="match"]').innerHTML = cdiff(c.dmatch);
+  tr.querySelector("[data-cs]").innerHTML = cstatus(c.status);
+  const L = closeLines().filter(l => CL.progs.has(l.prog)), n = ccounts(L);
+  $("#clcounts").innerHTML = ccountsHtml(n); $("#cltotal").innerHTML = ctotalHtml(L); $("#clnletters").textContent = n.letters;
+  const sub = [...document.querySelectorAll("tr.csub")].find(r => r.dataset.cgt === tr.dataset.cg);
+  if (sub) sub.innerHTML = csub(L.filter(l => l.grant === tr.dataset.cg));
+  cmsg("Unsaved changes.");
+}
+function closeClick(t) {
+  if (t.dataset.close != null) { if (t.dataset.close) return closeOpen(t.dataset.close);
+    const warn = "Unsaved amounts: Save first, or click ← Money flow again to discard them.";
+    if (cdirty() && CL.msg !== warn) return cmsg(warn);
+    Object.assign(CL, {fy: "", edits: {}, signer: null}); render(); return scrollTo(0, 0); }
+  if (t.dataset.cprog) { CL.progs.has(t.dataset.cprog) ? CL.progs.delete(t.dataset.cprog) : CL.progs.add(t.dataset.cprog); return render(); }
+  if (t.hasAttribute("data-clsave")) return closeSave();
+  if (t.hasAttribute("data-clletters")) return closeLetters();
+  if (t.dataset.clrun) return closeRun(t.dataset.clrun);
+}
+
+/* ═══ shell ═════════════════════════════════════════════════════════ */
+function render() {
+  $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === view ? "on" : ""}" data-v="${k}">${v}</button>`).join("");
+  $("#main").innerHTML = {summary, money: moneyView, workflow: workflowView, orgs: orgsView, grants: grantsView, enforce: enforceView, map: mapView}[view]();
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); scrollTo(0, 0); } });
+$("#fy").addEventListener("change", e => { FY = e.target.value; render(); });
+$("#main").addEventListener("click", e => {
+  const cl = e.target.closest("[data-close],[data-cprog],[data-clsave],[data-clletters],[data-clrun]"); if (cl) { e.preventDefault(); closeClick(cl); return; }
+  const ex = e.target.closest("[data-ex]"); if (ex) { enfExport(ex.dataset.ex); return; }
+  const t = e.target.closest("[data-wf],[data-op],[data-os],[data-gs],[data-eb],[data-ep],[data-eo],[data-mp],[data-mb],[data-mo]"); if (!t) return;
+  if (t.dataset.mp != null) { st.mapProg = t.dataset.mp; st.mapSel = ""; }
+  if (t.dataset.mb) st.mapBy = t.dataset.mb;
+  const picked = t.dataset.mo != null;
+  if (picked) { e.preventDefault(); st.mapSel = st.mapSel === t.dataset.mo ? "" : t.dataset.mo; }
+  if (t.dataset.eb) { st.enfBy = t.dataset.eb; st.enfOpen = ""; }
+  if (t.dataset.ep != null) st.enfProg = t.dataset.ep;
+  if (t.dataset.eo) st.enfOpen = st.enfOpen === t.dataset.eo ? "" : t.dataset.eo;
+  if (t.dataset.wf) st.wf = t.dataset.wf;
+  if (t.dataset.op != null) st.orgProg = t.dataset.op;
+  if (t.dataset.os) st.osort = [t.dataset.os, st.osort[0] === t.dataset.os ? -st.osort[1] : -1];
+  if (t.dataset.gs) st.gsort = [t.dataset.gs, st.gsort[0] === t.dataset.gs ? -st.gsort[1] : -1];
+  render();
+  // the organization's card opens in the side column, often outside the visible area: bring it into view
+  if (picked && st.mapSel) { const c = $("#mapsel"); if (c) c.scrollIntoView({behavior: "smooth", block: "nearest"}); }
+});
+$("#main").addEventListener("input", e => { if (e.target.id === "gq") { st.gq = e.target.value; const p = e.target.selectionStart; render(); const el = $("#gq"); el.focus(); el.setSelectionRange(p, p); } });
+$("#main").addEventListener("input", e => { if (e.target.closest(".amt,#clname,#cltitle,#cldate")) closeInput(e.target); });
+$("#main").addEventListener("change", e => { if (e.target.id === "gprog") { st.gprog = e.target.value; render(); } if (e.target.id === "gstat") { st.gstat = e.target.value; render(); } });
+(async () => {
+  try {
+    const man = await (await fetch("../api/manifest.json", {cache: "no-store"})).json();
+    D = GGM.rules.apply(await (await fetch("../api/" + man.current, {cache: "no-store"})).json(), S);   // due + Needs attention by this person's settings
+    build();
+    $("#fy").innerHTML = M.fys.map(f => `<option ${f === FY ? "selected" : ""}>${esc(f)}</option>`).join("");
+    render();
+  } catch (err) { $("#main").innerHTML = `<p>Could not load data: ${esc(err.message)}. Open through the local server.</p>`; console.error(err); }
+})();
+window.ggm = {show: v => { view = v; if (D) { render(); scrollTo(0, 0); } }, setFY: f => { FY = String(f); const s = $("#fy"); if (s) s.value = FY; if (D) render(); }, views: VIEWS};
+</script>
+</body>
+</html>

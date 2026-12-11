@@ -2086,14 +2086,24 @@ const VIA_LANDING = label => `${label}: not read from GEARS yet, so this opens t
 // So a form link opens the grant's landing page first (that selects the grant), then the form in the
 // same GEARS tab (live-checked 2026-11-30). The agreement PDF (GetFile) is linked directly.
 const isFormUrl = u => /\/DocumentFramework\/DocumentForm\?/i.test(str(u));
-const FORM_DELAY_MS = 3000;
+// GEARS switches the session to a grant only once it has answered that grant's landing page (2-5 s, measured);
+// a form opened earlier shows the grant viewed before. So the tab is parked on about:blank (readable from here),
+// sent to the landing page, and the form opens the moment the tab stops being readable: GEARS has answered.
+const FORM_WAIT_MS = 30000;
 const viaAttrs = (u, landing) => isFormUrl(u) && str(landing).startsWith("http") ? ` data-form="${esc(u)}" data-landing="${esc(str(landing))}"` : "";
 document.addEventListener("click", e => {
   const a = e.target.closest("a[data-form]"); if (!a) return;
   e.preventDefault(); e.stopPropagation();
-  const w = window.open(a.dataset.landing, "ggm_gears");   // one named GEARS tab, reused
+  const w = window.open("about:blank", "ggm_gears");   // one named GEARS tab, reused
   if (!w) { window.open(a.dataset.landing, "_blank"); return; }   // popup blocked: the landing page at least
-  setTimeout(() => { try { w.location.href = a.dataset.form; } catch (err) {} }, FORM_DELAY_MS);
+  const readable = () => { try { return !!w.location.href; } catch (err) { return false; } };
+  const until = (test, then) => { const t0 = Date.now(), id = setInterval(() => {
+    if (w.closed) return clearInterval(id);
+    if (test()) { clearInterval(id); then(true); } else if (Date.now() - t0 > FORM_WAIT_MS) { clearInterval(id); then(false); } }, 150); };
+  until(readable, parked => {
+    w.location.href = a.dataset.landing;
+    if (parked) until(() => !readable(), answered => { if (answered) w.location.href = a.dataset.form; });   // else: landing page only, never a wrong form
+  });
 }, true);
 function lbtn(url, icon, tip, landing) {
   let u = str(url);
@@ -2109,7 +2119,7 @@ function heroLink(url, icon, label, landing) {
   if (!u.startsWith("http") && str(landing).startsWith("http")) { u = str(landing); tip = VIA_LANDING(label); }
   if (!u.startsWith("http")) return `<span class="hero-link off">${icon} ${label}</span>`;
   const via = viaAttrs(u, landing);
-  if (via) return `<a class="hero-link" href="${esc(str(landing))}"${via} title="Opens this grant in GEARS, then ${esc(label)} (about 3 seconds)">${icon} ${label}</a>`;
+  if (via) return `<a class="hero-link" href="${esc(str(landing))}"${via} title="Opens this grant in GEARS, then ${esc(label)} as soon as GEARS has opened the grant (usually 2-5 seconds)">${icon} ${label}</a>`;
   return `<a class="hero-link" href="${esc(u)}" target="_blank" rel="noopener"${tip ? ` data-tip="${esc(tip)}" title="${esc(tip)}"` : ""}>${icon} ${label}${tip ? " ↗" : ""}</a>`;
 }
 

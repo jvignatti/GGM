@@ -1,0 +1,38 @@
+/* GGM shared theme: Adminator-style tokens (light and dark) applied to every view.
+   Linked LAST in each view so it overrides that view's own palette.
+   The Directory names its tokens --text-secondary / --text-muted; the other views use
+   --text-2 / --muted; both sets are mapped here. No external fonts: Inter if installed,
+   otherwise Segoe UI; JetBrains Mono is vendored. */
+:root:not([data-theme="dark"]){
+  color-scheme:light;
+  --primary:#1E293B;--primary-fg:#fff;--secondary:#334155;
+  --accent:#2563EB;--accent-fg:#fff;--accent-light:#DBEAFE;--accent-hover:#1D4ED8;
+  --bg:#F0F4F8;--surface:#FFFFFF;--surface2:#F5F7FA;--surface3:#E9EEF4;
+  --border:#E2E8F0;--border-strong:#CBD5E1;--grid:#E2E8F0;
+  --text:#1E293B;--text-secondary:#475569;--text-2:#475569;--text-muted:#64748B;--muted:#64748B;--text-faint:#94A3B8;
+  --radius:8px;--radius-lg:12px;
+  --shadow-sm:0 1px 2px rgba(30,41,59,.05);--shadow:0 1px 3px rgba(30,41,59,.08),0 1px 2px rgba(30,41,59,.04);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --primary:#111827;--primary-fg:#F1F5F9;--secondary:#334155;
+  --accent:#60A5FA;--accent-fg:#0B1120;--accent-light:#1E3A5F;--accent-hover:#93C5FD;
+  --bg:#0B1120;--surface:#151E2E;--surface2:#1C2739;--surface3:#253246;
+  --border:#263247;--border-strong:#3A4A63;--grid:#263247;
+  --text:#E2E8F0;--text-secondary:#CBD5E1;--text-2:#CBD5E1;--text-muted:#94A3B8;--muted:#94A3B8;--text-faint:#64748B;
+  --radius:8px;--radius-lg:12px;
+  --shadow-sm:none;--shadow:0 1px 2px rgba(0,0,0,.4);
+}
+:root{
+  --sans:"Inter","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --head:"Inter","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+body{font-family:var(--sans)!important;background:var(--bg)!important}
+
+/* Inside the GGM shell: the shell owns the header, navigation, theme and FY. */
+html.embed body > header, html.embed .header, html.embed #nav{display:none!important}
+html.embed{--header-height:0px}
+html.embed .breadcrumb{top:0!important}
+html.embed main{max-width:none!important;padding:20px 24px 60px!important}
+html.embed #app{padding-left:8px;padding-right:8px}
