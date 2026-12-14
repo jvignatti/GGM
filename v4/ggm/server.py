@@ -6,6 +6,8 @@ behind an SSO proxy that guards every path: /api/ serves sensitive state financi
     python -m ggm serve [--host 127.0.0.1] [--port 8765]
 """
 import argparse
+import base64
+import binascii
 import json
 import os
 import re
@@ -32,7 +34,8 @@ MODES = {"/run/start": ("update", "deep"), "/run/apply": ("apply",)}
 HISTORY = 20
 MAX_BODY = 4096
 MAX_CLOSEOUT_BODY = 512 * 1024   # STARS amounts for every funding line of a year
-CLOSEOUT = re.compile(r"^/closeout/(\d{4})(/letters)?$")
+MAX_UPLOAD_BODY = 6 * 1024 * 1024   # a 4 MB STARS file, base64-encoded
+CLOSEOUT = re.compile(r"^/closeout/(\d{4})(/letters|/stars-file)?$")
 RUN_ID = re.compile(r"^[\w.-]{1,100}$")
 
 _spawn_lock = threading.Lock()
@@ -155,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
-        limit = MAX_CLOSEOUT_BODY if path.startswith("/closeout/") else MAX_BODY
+        limit = MAX_UPLOAD_BODY if path.endswith("/stars-file") else MAX_CLOSEOUT_BODY if path.startswith("/closeout/") else MAX_BODY
         if not 0 <= length <= limit:
             self.close_connection = True
             return self.send_json(400, {"error": "bad body length"})
@@ -195,6 +198,15 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(body, dict) or who is None:
             return self.send_json(400 if who else 403, {"error": "body must be a JSON object" if who else "no signed-in user"})
         fy = m.group(1)
+        if m.group(2) == "/stars-file":   # read only: the amounts come back for review, nothing is stored
+            try:
+                data = base64.b64decode(str(body.get("data") or ""), validate=True)
+            except binascii.Error:
+                return self.send_json(400, {"error": "the file did not arrive intact"})
+            try:
+                return self.send_json(200, closeout.read_stars_file(clean_text(body.get("name") or ""), data, fy))
+            except ValueError as exc:
+                return self.send_json(400, {"error": str(exc)})
         try:
             with _closeout_lock:
                 if not m.group(2):

@@ -48,7 +48,7 @@ h3{font:600 14px var(--head);margin:0}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;box-shadow:var(--shadow);margin-top:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:980px){.row2{grid-template-columns:1fr}}
 .chead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.chead .sp{margin-left:auto}
+.chead .sp,.filters .sp{margin-left:auto}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin:6px 0 4px}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
 .tw{overflow-x:auto}
@@ -94,7 +94,7 @@ table.mini th,table.mini td{padding:4px 8px;font-size:12px}
 .tip{position:fixed;left:0;top:0;pointer-events:none;background:#0F172A;color:#fff;font-size:13px;padding:8px 11px;border-radius:7px;z-index:30;width:max-content;max-width:340px;box-shadow:var(--shadow);line-height:1.45}
 .muted{color:var(--muted)}a{color:var(--accent)}
 .note{font-size:12.5px;color:var(--text-2);background:var(--surface2);border-radius:var(--radius);padding:8px 10px;margin-top:8px}
-.amt{width:112px;text-align:right}tr.csub td{background:var(--surface2);font-weight:600}.amt.bad{border-color:var(--crit);outline:1px solid var(--crit)}
+.amt{width:112px;text-align:right}tr.csub td{background:var(--surface2);font-weight:600}td.corg{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cltab th{white-space:normal;vertical-align:bottom}.amt.bad{border-color:var(--crit);outline:1px solid var(--crit)}
 </style>
 <link rel="stylesheet" href="./theme.css">
 <script src="./settings.js"></script>
@@ -685,7 +685,13 @@ function enfExport(kind) {
 /* ═══ FY closeout (Money flow) ════════════════════════════════════════
    GEARS Financial Report totals vs STARS paid amounts per funding line (EA). STARS amounts are typed here
    and saved on the GGM server (data/closeout/); the server builds the letters from the saved amounts. */
-const CL = {fy: "", state: null, server: false, edits: {}, signer: null, progs: new Set(PROGS), date: "", msg: "", run: "", runState: ""};
+// Funding source from the EA (operator, 2026-12-14): NH<yy><source>-<subjob>, e.g. NH26402-000 = NHTSA money of FY26, source 402, subjob 000.
+// An EA whose source is not one of these is "?" (EA not recognized): shown and flagged, never assigned to a source.
+const CSRC = [["402", "402"], ["164", "164"], ["405B", "405(b)"], ["405C", "405(c)"], ["405D", "405(d)"], ["405E", "405(e)"], ["405F", "405(f)"], ["405G", "405(g)"], ["405H", "405(h)"]];
+const CSRCL = Object.fromEntries(CSRC);
+const csrcOf = ea => { const m = /^NH\d\d([0-9A-Z]+)-\d+$/.exec(ea); return m && CSRCL[m[1]] ? m[1] : "?"; };
+const CL = {fy: "", state: null, server: false, edits: {}, signer: null, progs: new Set(PROGS), date: "", msg: "", run: "", runState: "", fileMsg: "", fileSource: null,
+  q: "", st: "", sort: ["", 1], srcs: new Set([...CSRC.map(s => s[0]), "?"])};   // the funding-lines table: find text, status filter, [column, 1 up / -1 down] ("" = program, organization), sources shown
 const cnum = v => parseFloat(String(v ?? "").replace(/[$,\s]/g, "")) || 0;
 const cents = n => Number(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const r2 = n => Math.round(n * 100) / 100;
@@ -706,7 +712,8 @@ function closeLines() {
     const doc = String(r["Document Name"] || "").trim(), p = doc.split("-");
     if (p[1] !== CL.fy || !PROGS.includes(p[0])) return;
     const ea = String(r.EA || "").trim(), key = doc + "|" + ea;
-    const x = out[key] ||= {key, prog: p[0], doc, ea, grant: doc.replace(/^(.*-(?:GR|LU|MU)\d+)(?:-\d+)?$/, "$1"), org: String(r.Organization || "").trim(), fed: 0, match: 0};
+    const x = out[key] ||= {key, prog: p[0], doc, ea, grant: doc.replace(/^(.*-(?:GR|LU|MU)\d+)(?:-\d+)?$/, "$1"),
+      id: (doc.match(/-((?:GR|LU|MU)\d+)(?:-\d+)?$/) || [])[1] || "", src: csrcOf(ea), org: String(r.Organization || "").trim(), fed: 0, match: 0};
     x.fed += cnum(r["Total Monthly"]); x.match += cnum(r["Total Monthly Match"]);
   });
   return Object.values(out).sort((a, b) => a.prog.localeCompare(b.prog) || a.org.localeCompare(b.org) || a.grant.localeCompare(b.grant) || a.doc.localeCompare(b.doc) || a.ea.localeCompare(b.ea));
@@ -739,15 +746,59 @@ function ctotalHtml(L) {
   const t = {fed: 0, sf: 0, df: 0, match: 0, sm: 0, dm: 0};
   L.forEach(x => { const s = starsOf(x.key), c = ccmp(x, s); t.fed += x.fed; t.match += x.match;
     if (s.fed != null) { t.sf += s.fed; t.df += c.dfed; } if (s.match != null) { t.sm += s.match; t.dm += c.dmatch; } });
-  return `<tr style="font-weight:600;background:var(--surface2)"><td colspan="4">Total (${L.length} lines)</td><td class="num">${cents(t.fed)}</td><td class="num">${cents(t.sf)}</td><td class="num">${cdiff(r2(t.df))}</td>
+  return `<tr style="font-weight:600;background:var(--surface2)"><td colspan="4">Total (${L.length} lines${cfiltered() ? " shown" : ""})</td><td class="num">${cents(t.fed)}</td><td class="num">${cents(t.sf)}</td><td class="num">${cdiff(r2(t.df))}</td>
     <td class="num">${cents(t.match)}</td><td class="num">${cents(t.sm)}</td><td class="num">${cdiff(r2(t.dm))}</td><td></td></tr>`;
 }
 function crow(x) {
   const s = starsOf(x.key), c = ccmp(x, s), v = n => n == null ? "" : cents(n);
-  return `<tr data-ck="${esc(x.key)}" data-cg="${esc(x.grant)}"><td>${x.prog}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.doc)}</td><td>${esc(x.org)}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.ea)}</td>
+  return `<tr data-ck="${esc(x.key)}" data-cg="${esc(x.grant)}"><td class="mono" style="font-size:11.5px;white-space:nowrap">${x.id ? esc(x.id) : '<span class="muted">—</span>'}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.doc)}</td><td class="corg" title="${esc(x.org)}">${esc(x.org)}</td><td class="mono" style="font-size:11.5px;white-space:nowrap">${esc(x.ea)}</td>
     <td class="num">${cents(x.fed)}</td><td class="num"><input class="amt" data-cf="fed" value="${v(s.fed)}" inputmode="decimal" aria-label="STARS Fed Total ${esc(x.doc)} ${esc(x.ea)}"></td><td class="num" data-cd="fed">${cdiff(c.dfed)}</td>
     <td class="num">${cents(x.match)}</td><td class="num"><input class="amt" data-cf="match" value="${v(s.match)}" inputmode="decimal" aria-label="STARS Match ${esc(x.doc)} ${esc(x.ea)}"></td><td class="num" data-cd="match">${cdiff(c.dmatch)}</td>
     <td data-cs>${cstatus(c.status)}</td></tr>`;
+}
+// Sort and filter work on whole grants (one letter each): a grant's funding lines and its total stay together.
+// Text columns sort on the grant's name; money columns on the grant's total; Difference on its size, either sign.
+const ctot = (ls, f) => r2(ls.reduce((t, x) => t + x[f], 0));
+const cstot = (ls, f) => { const S = ls.map(x => starsOf(x.key)); return S.some(v => v[f] == null) ? null : r2(S.reduce((t, v) => t + v[f], 0)); };
+const cdtot = (ls, f, s) => { const v = cstot(ls, s); return v == null ? null : Math.abs(r2(ctot(ls, f) - v)); };
+const CSORT = {id: ls => ls[0].id || null, doc: ls => ls[0].grant, org: ls => ls[0].org, ea: ls => ls[0].ea,
+  fed: ls => ctot(ls, "fed"), sfed: ls => cstot(ls, "fed"), dfed: ls => cdtot(ls, "fed", "fed"),
+  match: ls => ctot(ls, "match"), smatch: ls => cstot(ls, "match"), dmatch: ls => cdtot(ls, "match", "match"),
+  status: ls => ({differs: 0, missing: 1, ok: 2})[gstat(ls)]};
+const CTEXT = new Set(["id", "doc", "org", "ea", "status"]);   // first click sorts these A→Z, money columns largest first
+const CSTAT = {differs: "Differs", missing: "Missing STARS", ok: "Matches"};
+const callSrc = () => CL.srcs.size === CSRC.length + 1;
+const cfiltered = () => !!(CL.q.trim() || CL.st || !callSrc());
+// The source buttons pick funding LINES (a grant keeps only its lines of the chosen sources); status, find and
+// sort then work on the grants' shown lines. With every source on, every line shows.
+function cshown(L) {
+  const q = CL.q.trim().toLowerCase(), [k, d] = CL.sort;
+  const G = cgroups(callSrc() ? L : L.filter(x => CL.srcs.has(x.src))).filter(([, ls]) => (!CL.st || gstat(ls) === CL.st) && (!q || ls.some(x => [x.id, x.doc, x.org, x.ea].some(v => v.toLowerCase().includes(q)))));
+  if (!CSORT[k]) return G;
+  const v = new Map(G.map(([g, ls]) => [g, CSORT[k](ls)]));
+  return G.sort(([a], [b]) => { const x = v.get(a), y = v.get(b);   // not entered (null) always last
+    return x == null || y == null ? (x == null) - (y == null) : (typeof x === "string" ? x.localeCompare(y) : x - y) * d; });
+}
+const cshownTxt = L => { if (!cfiltered()) return ""; const G = cshown(L);
+  return `showing ${G.length} of ${cgroups(L).length} grants` + (callSrc() ? "" : ` · ${G.reduce((t, g) => t + g[1].length, 0)} of ${L.length} funding lines`); };
+function csrcRow(L) {   // every source the operator named, with its line count in the programs picked; unknown EAs flagged
+  const unk = L.filter(x => x.src === "?"), btn = (k, label, n, extra = "") => `<button class="tg ${n && CL.srcs.has(k) ? "on" : ""}" data-csrc="${k}" ${n ? "" : "disabled"}${extra}>${label}</button>`;
+  return `<div class="filters" style="align-items:center"><span class="muted" style="font-size:12.5px">Funding source (from the EA)</span>
+    <button class="tg ${callSrc() ? "on" : ""}" data-csrc="all">All</button>
+    ${CSRC.map(([k, l]) => btn(k, l, L.filter(x => x.src === k).length)).join("")}
+    ${unk.length ? btn("?", "⚠ EA not recognized", unk.length, ` title="${esc("Not one of the sources above, so not assigned to any: " + unk.map(x => `${x.ea} (${x.doc})`).join(", "))}"`) : ""}</div>`;
+}
+function ctable(L) {
+  const G = cshown(L), [k, d] = CL.sort, whole = {};
+  L.forEach(x => whole[x.grant] = (whole[x.grant] || 0) + 1);   // a grant total row only when all its lines show (it is the letter's figures)
+  const th = (key, label, num) => `<th class="s ${num ? "num" : ""}" data-csort="${key}"${key[0] === "d" && key !== "doc" ? ' title="Sorts by the size of the grant\'s difference, either sign"' : ""}>${label}${k === key ? (d > 0 ? " ▲" : " ▼") : ""}</th>`;
+  return `<table class="cltab"><thead><tr>${th("id", "ID")}${th("doc", "Grant")}${th("org", "Organization")}${th("ea", "EA")}${th("fed", "GEARS Total Reimbursed", 1)}${th("sfed", "STARS Fed Total", 1)}${th("dfed", "Difference", 1)}
+      ${th("match", "GEARS Total Match", 1)}${th("smatch", "STARS Match", 1)}${th("dmatch", "Difference", 1)}${th("status", "Status")}</tr></thead>
+    <tbody>${G.map(([g, ls]) => ls.map(crow).join("") + (ls.length > 1 && ls.length === whole[g] ? `<tr class="csub" data-cgt="${esc(g)}">${csub(ls)}</tr>` : "")).join("") || `<tr><td colspan="11" class="muted">No funding lines for this ${cfiltered() ? "filter" : "selection"}.</td></tr>`}</tbody><tfoot id="cltotal">${ctotalHtml(G.flatMap(g => g[1]))}</tfoot></table>`;
+}
+function closeTable() {   // after a sort or filter change: only the table is redrawn, so the find box keeps focus
+  const L = closeLines().filter(x => CL.progs.has(x.prog));
+  $("#clwrap").innerHTML = ctable(L); $("#clshown").textContent = cshownTxt(L);
 }
 const cdirty = () => Object.keys(CL.edits).length > 0 || !!CL.signer;
 const csaved = S => S && S.updated_at ? `Saved ${new Date(S.updated_at).toLocaleString()} by ${S.updated_by}.` : "Nothing saved yet for this FY.";
@@ -765,11 +816,20 @@ function closeoutView() {
   return `<h2>Close out FY${CL.fy}</h2><p class="sub"><a href="#" data-close="">← Money flow</a> · Each grant's funding lines (EA) from the SHSO Financial Report in GEARS, one letter per grant. Type the STARS amounts: STARS is the money actually paid, so the letters state the STARS amounts, and any difference from GEARS is flagged.</p>
   <div class="card"><div class="chead"><h3>GEARS data</h3><span class="muted" style="font-size:12.5px">as of ${esc(asof)} · the Financial Report is read on every update run</span><span class="sp"></span>${CL.server ? crunCtl() : ""}</div>
     ${CL.server ? "" : '<div class="note">Saving and letters need the GGM server (python -m ggm serve). Amounts typed on this page are not kept.</div>'}</div>
-  <div class="card"><div class="chead"><h3>Funding lines</h3>${PROGS.map(p => `<button class="tg ${CL.progs.has(p) ? "on" : ""}" data-cprog="${p}">${p} (${all.filter(x => x.prog === p).length})</button>`).join("")}
+  <div class="card"><div class="chead"><h3>STARS amounts</h3><span class="muted" style="font-size:12.5px">type them in the table below, or load them from a file</span><span class="sp"></span>
+    ${CL.server ? '<label class="tg" style="cursor:pointer">Upload STARS file (.xlsx or .csv)<input type="file" id="clfile" accept=".xlsx,.csv" style="display:none"></label>' : ""}</div>
+    <div class="note">The file needs the columns Document Name, EA, STARS Fed Total and STARS Match (your Financial Report workbook with the STARS columns works). The amounts load into the table as unsaved changes: review them, then Save. A blank cell is left as it is, never read as 0; a row that is not a GEARS funding line of FY${CL.fy} is listed and skipped. The file itself is not kept.</div>
+    <div id="clfilemsg" style="margin-top:6px;font-size:12.5px">${CL.fileMsg}</div></div>
+  <div class="card"><div class="chead"><h3>Funding lines</h3><button class="tg ${CL.progs.size === PROGS.length ? "on" : ""}" data-cprog="all">All</button>${PROGS.map(p => `<button class="tg ${CL.progs.has(p) ? "on" : ""}" data-cprog="${p}">${p}</button>`).join("")}
     <span class="sp"></span><span id="clcounts">${ccountsHtml(c)}</span></div>
-    <div class="scroll"><table><thead><tr><th>Program</th><th>Grant</th><th>Organization</th><th>EA</th><th class="num">GEARS Total Reimbursed</th><th class="num">STARS Fed Total</th><th class="num">Difference</th>
-      <th class="num">GEARS Total Match</th><th class="num">STARS Match</th><th class="num">Difference</th><th>Status</th></tr></thead>
-    <tbody>${cgroups(L).map(([g, ls]) => ls.map(crow).join("") + (ls.length > 1 ? `<tr class="csub" data-cgt="${esc(g)}">${csub(ls)}</tr>` : "")).join("") || '<tr><td colspan="11" class="muted">No funding lines for this selection.</td></tr>'}</tbody><tfoot id="cltotal">${ctotalHtml(L)}</tfoot></table></div></div>
+    ${csrcRow(L)}
+    <div class="filters" style="align-items:center"><input type="search" id="clq" placeholder="Find ID (e.g. GR0000), grant, organization or EA" value="${esc(CL.q)}" style="min-width:300px">
+      <select id="clst"><option value="">All statuses</option>${Object.entries(CSTAT).map(([v, l]) => `<option value="${v}" ${CL.st === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <span class="muted" id="clshown" style="font-size:12.5px">${cshownTxt(L)}</span><span class="sp"></span>
+      <button class="tg" data-clreport ${CL.server ? "" : "disabled"}>Inconsistencies report (.docx)</button><span class="muted" id="clrmsg" style="font-size:12.5px"></span></div>
+    <div class="scroll" id="clwrap">${ctable(L)}</div>
+    <div class="note">The funding source is read from the EA (e.g. NH26402-000: FY26 NHTSA money, source 402, subjob 000); with every source on, every line shows, otherwise only the lines of the sources picked, and a grant's total row shows only when all its lines do. An EA that is not one of the sources is flagged "EA not recognized", never assigned to one.
+      Click a column title to sort, again to reverse. Sorting and the status filter work on whole grants (one letter each), so a grant's funding lines stay together: "Missing STARS" shows every grant with at least one line still to enter. The report lists, in this order and for the grants shown, every funding line where GEARS and STARS differ and every line still missing a STARS amount. It uses the saved amounts.</div></div>
   <div class="card"><div class="chead"><h3>Letters</h3></div>
     <div class="filters"><label>Signer name <input id="clname" value="${esc(signer.name || "")}" maxlength="120"></label><label>Title <input id="cltitle" value="${esc(signer.title || "")}" maxlength="120"></label>
       <label>Liquidation date <input type="date" id="cldate" value="${esc(CL.date)}"></label></div>
@@ -780,7 +840,7 @@ function closeoutView() {
 }
 
 async function closeOpen(fy) {
-  Object.assign(CL, {fy, edits: {}, signer: null, msg: "", run: "", date: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)});
+  Object.assign(CL, {fy, edits: {}, signer: null, msg: "", run: "", fileMsg: "", fileSource: null, date: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)});
   let r = null; try { r = await fetch(`../closeout/${fy}`, {cache: "no-store"}); } catch {}
   CL.server = !!(r && r.ok);
   CL.state = CL.server ? await r.json() : {stars: {}, signer: {name: "", title: ""}, updated_at: null};
@@ -791,10 +851,11 @@ const cmsg = t => { CL.msg = t; const el = $("#clmsg"); if (el) el.textContent =
 
 async function closeSave() {
   const stars = Object.fromEntries(Object.entries(CL.edits).map(([k, s]) => [k, {fed: s.fed ?? null, match: s.match ?? null}]));
-  let r; try { r = await cpost(`../closeout/${CL.fy}`, {base: CL.state.updated_at || null, stars, ...(CL.signer ? {signer: CL.signer} : {})}); } catch { return cmsg("Could not reach the GGM server."); }
+  const extra = {...(CL.signer ? {signer: CL.signer} : {}), ...(CL.fileSource ? {source: "file " + CL.fileSource} : {})};
+  let r; try { r = await cpost(`../closeout/${CL.fy}`, {base: CL.state.updated_at || null, stars, ...extra}); } catch { return cmsg("Could not reach the GGM server."); }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) return cmsg((body.error || `Save failed (${r.status})`) + (r.status === 409 ? " Your unsaved amounts are still on screen." : ""));
-  Object.assign(CL, {state: body, edits: {}, signer: null, msg: "Saved."}); render();
+  Object.assign(CL, {state: body, edits: {}, signer: null, msg: "Saved.", fileSource: null, fileMsg: ""}); render();
 }
 async function closeLetters() {
   if (cdirty()) return cmsg("Save first: letters use the saved amounts.");
@@ -818,6 +879,26 @@ async function closeRun(step) {
   };
   setTimeout(poll, 5000);
 }
+// STARS file: the server reads it and returns the amounts; they become unsaved edits to review, then Save
+async function closeUpload(file) {
+  if (!file) return;
+  const show = h => { CL.fileMsg = h; const el = $("#clfilemsg"); if (el) el.innerHTML = h; };
+  show(`Reading ${esc(file.name)}…`);
+  const data = await new Promise((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = bad; fr.readAsDataURL(file); }).catch(() => null);
+  if (data == null) return show("Could not read the file.");
+  let r; try { r = await cpost(`../closeout/${CL.fy}/stars-file`, {name: file.name, data}); } catch { return show("Could not reach the GGM server."); }
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) return show(`<span style="color:var(--crit-ink)">${esc(b.error || `Upload failed (${r.status})`)}</span>`);
+  const lines = new Set(closeLines().map(l => l.key)), vals = Object.entries(b.values || {}), notInGears = [];
+  let filled = 0, partial = 0;
+  vals.forEach(([k, v]) => { if (!lines.has(k)) return notInGears.push(k.replace("|", " "));
+    CL.edits[k] = {...starsOf(k), ...v}; filled++; if (!("fed" in v && "match" in v)) partial++; });
+  const skipped = (b.skipped || []).map(x => `row ${x.row}: ${x.reason}`).concat(notInGears.map(k => `${k}: not a GEARS funding line of FY${CL.fy}`));
+  CL.fileSource = file.name; CL.msg = "Unsaved changes from the file: review them, then Save."; render();
+  show(`<b>${esc(file.name)}</b>: ${b.rows} FY${CL.fy} rows read · ${filled} funding lines filled` +
+    (partial ? ` (${partial} with a blank STARS cell, left as it was)` : "") + ` · ${b.rows - vals.length} rows had no STARS amounts` +
+    (skipped.length ? `<br>${skipped.length} rows skipped:<br>${skipped.slice(0, 10).map(esc).join("<br>")}${skipped.length > 10 ? "<br>…" : ""}` : " · nothing skipped"));
+}
 function closeInput(t) {
   if (t.id === "clname" || t.id === "cltitle") { CL.signer = {name: $("#clname").value, title: $("#cltitle").value}; return cmsg("Unsaved changes."); }
   if (t.id === "cldate") { CL.date = t.value; return; }
@@ -830,7 +911,7 @@ function closeInput(t) {
   tr.querySelector('[data-cd="fed"]').innerHTML = cdiff(c.dfed); tr.querySelector('[data-cd="match"]').innerHTML = cdiff(c.dmatch);
   tr.querySelector("[data-cs]").innerHTML = cstatus(c.status);
   const L = closeLines().filter(l => CL.progs.has(l.prog)), n = ccounts(L);
-  $("#clcounts").innerHTML = ccountsHtml(n); $("#cltotal").innerHTML = ctotalHtml(L); $("#clnletters").textContent = n.letters;
+  $("#clcounts").innerHTML = ccountsHtml(n); $("#cltotal").innerHTML = ctotalHtml(cshown(L).flatMap(g => g[1])); $("#clnletters").textContent = n.letters;
   const sub = [...document.querySelectorAll("tr.csub")].find(r => r.dataset.cgt === tr.dataset.cg);
   if (sub) sub.innerHTML = csub(L.filter(l => l.grant === tr.dataset.cg));
   cmsg("Unsaved changes.");
@@ -840,10 +921,71 @@ function closeClick(t) {
     const warn = "Unsaved amounts: Save first, or click ← Money flow again to discard them.";
     if (cdirty() && CL.msg !== warn) return cmsg(warn);
     Object.assign(CL, {fy: "", edits: {}, signer: null}); render(); return scrollTo(0, 0); }
+  if (t.dataset.cprog === "all") { CL.progs = new Set(PROGS); return render(); }   // All: every program back on
   if (t.dataset.cprog) { CL.progs.has(t.dataset.cprog) ? CL.progs.delete(t.dataset.cprog) : CL.progs.add(t.dataset.cprog); return render(); }
   if (t.hasAttribute("data-clsave")) return closeSave();
   if (t.hasAttribute("data-clletters")) return closeLetters();
   if (t.dataset.clrun) return closeRun(t.dataset.clrun);
+  if (t.dataset.csrc === "all") { CL.srcs = new Set([...CSRC.map(s => s[0]), "?"]); return render(); }   // All: every source back on
+  if (t.dataset.csrc) { CL.srcs.has(t.dataset.csrc) ? CL.srcs.delete(t.dataset.csrc) : CL.srcs.add(t.dataset.csrc); return render(); }
+  if (t.dataset.csort) { const k = t.dataset.csort; CL.sort = [k, CL.sort[0] === k ? -CL.sort[1] : CTEXT.has(k) ? 1 : -1]; return closeTable(); }
+  if (t.hasAttribute("data-clreport")) return closeReport();
+}
+
+// Inconsistencies report (.docx, built here with the bundled docx library, loaded on first use): the grants the
+// table shows, in its order, from the SAVED amounts. Part 1: funding lines where GEARS and STARS differ;
+// part 2: lines still missing a STARS amount (those grants get no letter). Nothing is filled in or guessed.
+const loadDocx = () => window.docx ? Promise.resolve(window.docx) : new Promise((ok, bad) => {
+  const s = document.createElement("script"); s.src = "../vendor/docx.min.js";
+  s.onload = () => window.docx ? ok(window.docx) : bad(new Error("the Word library did not load")); s.onerror = () => bad(new Error("the Word library (vendor/docx.min.js) could not be loaded"));
+  document.head.appendChild(s); });
+async function closeReport() {
+  const show = t => { const el = $("#clrmsg"); if (el) el.textContent = t; };
+  if (cdirty()) return show("Save first: the report uses the saved amounts.");
+  show("Building the report…");
+  let W; try { W = await loadDocx(); } catch (err) { return show(err.message); }
+  const L = closeLines().filter(x => CL.progs.has(x.prog)), G = cshown(L), lines = G.flatMap(g => g[1]), n = ccounts(lines);
+  const diff = [], miss = [];
+  lines.forEach(x => { const s = starsOf(x.key), c = ccmp(x, s); if (c.status === "differs") diff.push({x, s, c}); else if (c.status === "missing") miss.push({x, s}); });
+  const grantsOf = a => new Set(a.map(r => r.x.grant)).size, S = CL.state || {}, cyc = D.cycle || {};
+  const amt = v => v == null ? "—" : cents(v), stamp = iso => iso ? new Date(iso).toLocaleString() : "unknown";
+  const run = (t, o = {}) => new W.TextRun({text: String(t), font: "Calibri", size: o.sz || 18, bold: !!o.b, color: o.c || "1F2937"});
+  const para = (kids, o = {}) => new W.Paragraph({children: [].concat(kids), alignment: o.right ? W.AlignmentType.RIGHT : W.AlignmentType.LEFT, spacing: {before: o.before || 0, after: o.after ?? 80}});
+  const cell = (t, w, o = {}) => new W.TableCell({width: {size: w, type: W.WidthType.DXA}, margins: {top: 40, bottom: 40, left: 70, right: 70},
+    shading: o.head || o.total ? {type: W.ShadingType.CLEAR, color: "auto", fill: o.head ? "1F2937" : "E5E7EB"} : undefined,
+    children: [para(run(t, {sz: o.head ? 16 : 17, b: o.head || o.total, c: o.head ? "FFFFFF" : o.c}), {right: o.num, after: 0})]});
+  const table = (cols, rows, total) => new W.Table({width: {size: cols.reduce((t, c) => t + c[1], 0), type: W.WidthType.DXA}, columnWidths: cols.map(c => c[1]),
+    rows: [new W.TableRow({tableHeader: true, children: cols.map(([h, w, num]) => cell(h, w, {head: 1, num}))}),
+      ...rows.concat(total ? [total] : []).map((r, i) => new W.TableRow({cantSplit: true, children: r.map((v, j) => cell(v.t ?? v, cols[j][1], {num: cols[j][2], c: v.c, total: total && i === rows.length}))}))]});
+  const red = v => v == null || Math.abs(v) < 0.005 ? amt(v) : {t: cents(v), c: "B91C1C"};
+  const head = (t, o) => para(run(t, {sz: 24, b: 1}), {before: 240, after: 100, ...o});
+  const kids = [
+    para(run(`FY${CL.fy} closeout: GEARS vs STARS inconsistencies`, {sz: 32, b: 1}), {after: 120}),
+    para(run(`Prepared ${new Date().toLocaleString()} · GEARS Financial Report as of ${stamp(cyc.last_success)} · STARS amounts saved ${stamp(S.updated_at)}${S.updated_by ? " by " + S.updated_by : ""}`, {c: "4B5563"})),
+    para(run(`Covers: ${PROGS.filter(p => CL.progs.has(p)).join(", ")}` +
+      (callSrc() ? "" : ` · funding sources ${CSRC.filter(([s]) => CL.srcs.has(s)).map(s => s[1]).concat(CL.srcs.has("?") ? ["EA not recognized"] : []).join(", ") || "none"}`) + (CL.q.trim() ? ` · find "${CL.q.trim()}"` : "") + (CL.st ? ` · status ${CSTAT[CL.st]}` : "") +
+      ` · ${n.grants} grants (${n.lines} funding lines). By grant: ${n.ok} match, ${n.differs} differ, ${n.missing} still missing a STARS amount (a grant with any line missing counts as missing).`, {c: "4B5563"})),
+    para(run("Difference = GEARS minus STARS, per funding line (Document Name + EA); equal to the cent counts as matching. STARS is the money actually paid, so the letters state the STARS amounts.", {sz: 16, c: "6B7280"}), {after: 120}),
+    head(`1. GEARS and STARS differ · ${diff.length} funding lines in ${grantsOf(diff)} grants`)];
+  const ID = ["ID", 900], DOC = ["Grant", 2700], ORG = ["Organization", 2600], EA = ["EA", 1300];
+  if (diff.length) {
+    const tot = f => r2(diff.reduce((t, r) => t + r.c[f], 0));
+    kids.push(table([ID, DOC, ORG, EA, ["GEARS Fed", 1100, 1], ["STARS Fed", 1100, 1], ["Diff Fed", 1100, 1], ["GEARS Match", 1100, 1], ["STARS Match", 1100, 1], ["Diff Match", 1100, 1]],
+      diff.map(({x, s, c}) => [x.id || "—", x.doc, x.org, x.ea, cents(x.fed), amt(s.fed), red(c.dfed), cents(x.match), amt(s.match), red(c.dmatch)]),
+      ["", `Total (${diff.length} lines)`, "", "", "", "", red(tot("dfed")), "", "", red(tot("dmatch"))]));
+    const missG = new Set(miss.map(r => r.x.grant)), both = [...new Set(diff.map(r => r.x.grant))].filter(g => missG.has(g)).length;
+    if (both) kids.push(para(run(`${both} of these grants also ${both > 1 ? "have" : "has"} a line missing STARS (part 2), so ${both > 1 ? "they count" : "it counts"} as missing above.`, {sz: 16, c: "6B7280"}), {before: 60}));
+  } else kids.push(para(run("None: every funding line with both STARS amounts matches GEARS.")));
+  kids.push(head(`2. Missing STARS amounts · ${miss.length} funding lines in ${grantsOf(miss)} grants (no letter until entered)`));
+  if (miss.length) kids.push(table([ID, ["Grant", 2900], ["Organization", 3000], ["EA", 1400], ["GEARS Fed", 1500, 1], ["GEARS Match", 1500, 1], ["Missing", 2900]],
+    miss.map(({x, s}) => [x.id || "—", x.doc, x.org, x.ea, cents(x.fed), cents(x.match), s.fed == null && s.match == null ? "STARS Fed Total and STARS Match" : s.fed == null ? "STARS Fed Total" : "STARS Match"])));
+  else kids.push(para(run("None: every funding line shown has both STARS amounts.")));
+  const doc = new W.Document({creator: "GGM", title: `FY${CL.fy} closeout inconsistencies`,
+    sections: [{properties: {page: {size: {width: 12240, height: 15840, orientation: W.PageOrientation.LANDSCAPE}, margin: {top: 864, bottom: 864, left: 864, right: 864}}}, children: kids}]});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await W.Packer.toBlob(doc)); a.download = `FY${CL.fy} closeout inconsistencies ${new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)}.docx`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  show(`Report downloaded: ${diff.length} lines differ, ${miss.length} lines missing STARS.`);
 }
 
 /* ═══ shell ═════════════════════════════════════════════════════════ */
@@ -854,7 +996,7 @@ function render() {
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; render(); scrollTo(0, 0); } });
 $("#fy").addEventListener("change", e => { FY = e.target.value; render(); });
 $("#main").addEventListener("click", e => {
-  const cl = e.target.closest("[data-close],[data-cprog],[data-clsave],[data-clletters],[data-clrun]"); if (cl) { e.preventDefault(); closeClick(cl); return; }
+  const cl = e.target.closest("[data-close],[data-cprog],[data-clsave],[data-clletters],[data-clrun],[data-csort],[data-clreport],[data-csrc]"); if (cl) { e.preventDefault(); closeClick(cl); return; }
   const ex = e.target.closest("[data-ex]"); if (ex) { enfExport(ex.dataset.ex); return; }
   const t = e.target.closest("[data-wf],[data-op],[data-os],[data-gs],[data-eb],[data-ep],[data-eo],[data-mp],[data-mb],[data-mo]"); if (!t) return;
   if (t.dataset.mp != null) { st.mapProg = t.dataset.mp; st.mapSel = ""; }
@@ -873,7 +1015,9 @@ $("#main").addEventListener("click", e => {
   if (picked && st.mapSel) { const c = $("#mapsel"); if (c) c.scrollIntoView({behavior: "smooth", block: "nearest"}); }
 });
 $("#main").addEventListener("input", e => { if (e.target.id === "gq") { st.gq = e.target.value; const p = e.target.selectionStart; render(); const el = $("#gq"); el.focus(); el.setSelectionRange(p, p); } });
-$("#main").addEventListener("input", e => { if (e.target.closest(".amt,#clname,#cltitle,#cldate")) closeInput(e.target); });
+$("#main").addEventListener("input", e => { if (e.target.closest(".amt,#clname,#cltitle,#cldate")) closeInput(e.target); if (e.target.id === "clq") { CL.q = e.target.value; closeTable(); } });
+$("#main").addEventListener("change", e => { if (e.target.id === "clst") { CL.st = e.target.value; closeTable(); } });
+$("#main").addEventListener("change", e => { if (e.target.id === "clfile") { const f = e.target.files[0]; e.target.value = ""; closeUpload(f); } });
 $("#main").addEventListener("change", e => { if (e.target.id === "gprog") { st.gprog = e.target.value; render(); } if (e.target.id === "gstat") { st.gstat = e.target.value; render(); } });
 (async () => {
   try {

@@ -11,6 +11,7 @@ import html
 import io
 import json
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timezone
 from typing import Optional
@@ -119,8 +120,101 @@ def save(fy: str, body: dict, who: str) -> dict:
         state.update(updated_at=now, updated_by=who)
         _dir().mkdir(parents=True, exist_ok=True)
         store.write_text_atomic(_dir() / f"FY{fy}.json", json.dumps(state, indent=1))
-        _log(fy, {"at": now, "by": who, "action": "save", "changes": changes})
+        entry = {"at": now, "by": who, "action": "save", "changes": changes}
+        if body.get("source"):
+            entry["source"] = _clean(body["source"], 200)   # e.g. the uploaded STARS file's name
+        _log(fy, entry)
     return state
+
+
+STARS_HEADERS = {"document name": "doc", "ea": "ea", "stars fed total": "fed", "stars match": "match"}
+MAX_FILE = 4 * 1024 * 1024
+MAX_UNZIPPED = 40 * 1024 * 1024   # an .xlsx is a zip: refuse one that inflates past this
+_M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _xlsx_rows(data: bytes) -> list[dict]:
+    """The first sheet of a workbook as [{column letter: text}], read with the standard library. Formula cells
+    give their saved value. Only the sheet and its shared strings are read (not comments or authors)."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
+        raise ValueError("the workbook is too large")
+    names = set(z.namelist())
+    shared = []
+    if "xl/sharedStrings.xml" in names:
+        shared = ["".join(t.text or "" for t in si.iter(_M + "t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(_M + "si")]
+    sheet = ET.fromstring(z.read("xl/workbook.xml")).find(f"{_M}sheets/{_M}sheet")
+    rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+    target = next(r.get("Target") for r in rels if r.get("Id") == sheet.get(_R + "id"))
+    rows = []
+    for row in ET.fromstring(z.read(target.lstrip("/") if target.startswith("/") else "xl/" + target)).iter(_M + "row"):
+        cells = {}
+        for c in row.findall(_M + "c"):
+            v, kind = c.find(_M + "v"), c.get("t")
+            if kind == "s" and v is not None:
+                text = shared[int(v.text)]
+            elif kind == "inlineStr":
+                text = "".join(t.text or "" for t in c.iter(_M + "t"))
+            else:
+                text = v.text if v is not None else ""
+            cells[re.match(r"[A-Z]+", c.get("r")).group(0)] = text or ""
+        rows.append(cells)
+    return rows
+
+
+def _csv_rows(data: bytes) -> list[dict]:
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252")
+    return [dict(enumerate(r)) for r in csv.reader(io.StringIO(text))]
+
+
+def read_stars_file(name: str, data: bytes, fy: str) -> dict:
+    """STARS amounts from an uploaded workbook or CSV with the columns Document Name, EA, STARS Fed Total and
+    STARS Match: {values: {"Document Name|EA": {fed?, match?}}, rows, skipped: [{row, reason}]}. A blank cell is
+    not entered (never 0) and is left out; rows of another FY, repeated lines and non-numbers are skipped."""
+    if len(data) > MAX_FILE:
+        raise ValueError("the file is larger than 4 MB")
+    try:
+        rows = _xlsx_rows(data) if str(name).lower().endswith(".xlsx") else _csv_rows(data)
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, StopIteration, AttributeError):
+        raise ValueError("the file could not be read as an Excel workbook (.xlsx) or CSV") from None
+    norm = lambda s: re.sub(r"\s+", " ", str(s)).strip().lower()
+    head = next((i for i, r in enumerate(rows) if set(STARS_HEADERS) <= {norm(v) for v in r.values()}), None)
+    if head is None:
+        raise ValueError("the file needs the columns Document Name, EA, STARS Fed Total and STARS Match")
+    col = {STARS_HEADERS[norm(v)]: k for k, v in rows[head].items() if norm(v) in STARS_HEADERS}
+    values, skipped, seen = {}, [], {}
+    for n, r in enumerate(rows[head + 1:], start=head + 2):
+        doc, ea = str(r.get(col["doc"], "")).strip(), str(r.get(col["ea"], "")).strip()
+        if not doc and not ea:
+            continue
+        if doc.split("-")[1:2] != [fy]:
+            skipped.append({"row": n, "reason": f"{doc or '(no document name)'}: not FY{fy}"})
+            continue
+        entry = {}
+        for f in ("fed", "match"):
+            raw = str(r.get(col[f], "")).strip()
+            if raw:
+                v = amount(raw)
+                if v is None or not abs(v) < MAX_AMOUNT:
+                    skipped.append({"row": n, "reason": f"{doc} {ea}: '{raw[:20]}' is not an amount"})
+                    entry = None
+                    break
+                entry[f] = round(v, 2)
+        if entry is None:
+            continue
+        key = f"{doc}|{ea}"
+        if key in seen:
+            skipped.append({"row": n, "reason": f"{doc} {ea}: also on row {seen[key]}, neither row loaded"})
+            values.pop(key, None)
+            continue
+        seen[key] = n
+        if entry:
+            values[key] = entry
+    return {"values": values, "rows": len(seen), "skipped": skipped}
 
 
 def _log(fy: str, entry: dict) -> None:

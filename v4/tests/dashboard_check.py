@@ -476,12 +476,14 @@ with sync_playwright() as p:
         cdir = V4 / "data" / "closeout"
         keep = {p: p.read_bytes() for p in cdir.glob("FY2026*")} if cdir.is_dir() else {}
         try:
+            for p in keep:   # start from an empty FY: amounts already saved here would change every count (restored below)
+                p.unlink()
             f = go("money")
             box = f.locator("button[data-close]").count()
             f.click("button[data-close='2026']"); page.wait_for_timeout(800)
             for p in ("EE", "DRE"):
                 f.click(f"[data-cprog='{p}']"); page.wait_for_timeout(200)
-            progs = sorted(set(f.locator("tr[data-ck] td:nth-child(1)").all_inner_texts()))
+            progs = sorted({k.split("-")[0] for k in f.eval_on_selector_all("tr[data-ck]", "els => els.map(e => e.dataset.ck)")})
             multi = f.locator("tr.csub").first.get_attribute("data-cgt")
             single = f.evaluate("""() => { const n = {}; document.querySelectorAll('tr[data-ck]').forEach(r => n[r.dataset.cg] = (n[r.dataset.cg] || 0) + 1);
                 return Object.keys(n).find(g => n[g] === 1); }""")
@@ -519,6 +521,92 @@ with sync_playwright() as p:
             if cdir.is_dir() and not any(cdir.iterdir()):
                 shutil.rmtree(cdir)
     attempt("money flow: close out FY2026 (EDUC + TRCC), one letter per grant, multi-source total flags a difference, save persists", closeout_flow)
+    def closeout_upload():
+        import csv as _csv, tempfile
+        f = go("money"); f.click("button[data-close='2026']"); page.wait_for_timeout(800)
+        rows = f.locator("tr[data-ck]")
+        picked = [(rows.nth(i).get_attribute("data-ck"), rows.nth(i).locator("td:nth-child(5)").inner_text().replace(",", ""),
+                   rows.nth(i).locator("td:nth-child(8)").inner_text().replace(",", "")) for i in range(2)]
+        path = Path(tempfile.mkdtemp()) / "stars.csv"
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = _csv.writer(fh); w.writerow(["Document Name", "EA", "STARS Fed Total", "STARS Match"])
+            for key, fed, match in picked:
+                w.writerow(key.split("|") + [fed, match])
+            w.writerow(["EDUC-2025-OLD-00001-GR0001", "NH25402-001", "1", "0"])     # another year: skipped
+        f.set_input_files("#clfile", str(path)); page.wait_for_timeout(1500)
+        msg = f.inner_text("#clfilemsg")
+        statuses = [f.locator(f"tr[data-ck='{k}'] [data-cs]").inner_text() for k, _, _ in picked]
+        unsaved = "Unsaved" in f.inner_text("#clmsg")
+        f.click("[data-close='']"); page.wait_for_timeout(200); f.click("[data-close='']"); page.wait_for_timeout(300)   # discard
+        ok = "2 funding lines filled" in msg and "1 rows skipped" in msg and all("matches" in x for x in statuses) and unsaved
+        return (ok, f"msg={msg[:120]!r} statuses={statuses} unsaved={unsaved}")
+    attempt("money flow: closeout STARS file upload fills the table as unsaved changes, skips other years", closeout_upload)
+    def closeout_sort_filter_report():
+        import zipfile
+        f = go("money"); f.click("button[data-close='2026']"); page.wait_for_timeout(800)
+        ids = f.eval_on_selector_all("tr[data-ck] td:first-child", "els => els.map(e => e.innerText.trim())")
+        # each grant's first value of a column, in table order; ordered(sign) checks them sorted that way
+        firsts = lambda col: f.evaluate(f"""() => {{ const seen = new Set(), out = [];
+            document.querySelectorAll('tr[data-ck]').forEach(r => {{ if (seen.has(r.dataset.cg)) return; seen.add(r.dataset.cg);
+                out.push(r.querySelector('td:nth-child({col})').innerText.trim()); }}); return out; }}""")
+        ordered = lambda v, sign: f.evaluate("([v, s]) => v.every((x, i) => !i || s * v[i - 1].localeCompare(x) <= 0)", [v, sign])
+        f.click("th[data-csort='org']"); page.wait_for_timeout(200); up = ordered(firsts(3), 1)
+        f.click("th[data-csort='org']"); page.wait_for_timeout(200); down = ordered(firsts(3), -1)
+        f.click("th[data-csort='fed']"); page.wait_for_timeout(200)
+        totals = f.evaluate("""() => { const t = new Map(); document.querySelectorAll('tr[data-ck]').forEach(r => t.set(r.dataset.cg,
+            (t.get(r.dataset.cg) || 0) + parseFloat(r.querySelector('td:nth-child(5)').innerText.replace(/,/g, '')))); return [...t.values()]; }""")
+        money_desc = all(a >= b - 0.005 for a, b in zip(totals, totals[1:]))
+        pick = next(i for i in ids if re.fullmatch(r"(GR|LU|MU)\d+", i))
+        f.fill("#clq", pick); page.wait_for_timeout(200)
+        found = f.eval_on_selector_all("tr[data-ck] td:first-child", "els => els.map(e => e.innerText.trim())")
+        shown = f.inner_text("#clshown"); focus = f.evaluate("document.activeElement.id")
+        with page.expect_download(timeout=30000) as dl:
+            f.click("[data-clreport]")
+        z = zipfile.ZipFile(dl.value.path()); xml = z.read("word/document.xml").decode("utf-8")
+        name = dl.value.suggested_filename
+        f.fill("#clq", ""); f.select_option("#clst", "missing"); page.wait_for_timeout(200)
+        # the status filter picks whole grants: each grant shown has at least one funding line without STARS
+        miss = f.evaluate("""() => { const g = {}; document.querySelectorAll('tr[data-ck]').forEach(r =>
+            (g[r.dataset.cg] ||= []).push(r.querySelector('[data-cs]').innerText.trim()));
+            return Object.values(g).map(s => s.includes('enter STARS') ? 'has missing' : 'none missing'); }""")
+        miss = set(miss) if miss else {"has missing"}
+        f.select_option("#clst", ""); page.wait_for_timeout(200)
+        f.click("[data-close='']"); page.wait_for_timeout(300)
+        ok = (re.fullmatch(r"(GR|LU|MU)\d+", ids[0] or "") is not None and up and down and money_desc and len(totals) > 3
+              and found and set(found) == {pick} and "showing 1 of" in shown and focus == "clq"
+              and name.startswith("FY2026 closeout inconsistencies") and name.endswith(".docx") and 'w:orient="landscape"' in xml
+              and "1. GEARS and STARS differ" in xml and "2. Missing STARS amounts" in xml and f'find &quot;{pick}&quot;' in xml.replace('"', "&quot;")
+              and miss == {"has missing"})
+        return (ok, f"first id={ids[0]!r} org up={up} down={down} fed desc={money_desc} ({len(totals)} grants) find {pick}: rows={found} "
+                    f"{shown!r} focus={focus} report={name} grants under the missing filter={sorted(miss)}")
+    attempt("money flow: closeout table shows the short ID, sorts by column (grants kept whole), filters, inconsistencies report (.docx)", closeout_sort_filter_report)
+    def closeout_sources():
+        f = go("money"); f.click("button[data-close='2026']"); page.wait_for_timeout(800)
+        labels = f.eval_on_selector_all("[data-csrc]:not([data-csrc='all'])", "els => els.map(e => e.innerText.trim())")
+        plain = f.eval_on_selector_all("[data-csrc],[data-cprog]", "els => els.every(e => !/\\(\\d+\\)/.test(e.innerText))")   # no counters such as (34)
+        eas = lambda: f.eval_on_selector_all("tr[data-ck] td:nth-child(4)", "els => els.map(e => e.innerText.trim())")
+        n_all, sub_all = len(eas()), f.locator("tr.csub").count()
+        f.click("[data-csrc='402']"); page.wait_for_timeout(300)
+        no402 = eas(); sub_no402 = f.locator("tr.csub").count()
+        # a grant total row shows only when every line of that grant is on screen
+        partial_sub = f.evaluate("""() => [...document.querySelectorAll('tr.csub')].filter(s => document.querySelectorAll(`tr[data-cg="${s.dataset.cgt}"]`).length
+            !== closeLines().filter(x => x.grant === s.dataset.cgt).length).length""")
+        shown = f.inner_text("#clshown")
+        f.click("[data-csrc='164']"); page.wait_for_timeout(200)
+        f.click("[data-csrc='all']"); page.wait_for_timeout(300)   # All: every source back on in one click
+        back = len(eas()); src_all_on = "on" in (f.get_attribute("[data-csrc='all']", "class") or "")
+        unknown = f.locator("[data-csrc='?']").count()
+        progs_before = f.eval_on_selector_all("[data-cprog].on:not([data-cprog='all'])", "els => els.length")
+        f.click("[data-cprog='all']"); page.wait_for_timeout(300)
+        progs_after = f.eval_on_selector_all("[data-cprog].on:not([data-cprog='all'])", "els => els.length")
+        f.click("[data-close='']"); page.wait_for_timeout(300)
+        ok = (labels[:9] == ["402", "164", "405(b)", "405(c)", "405(d)", "405(e)", "405(f)", "405(g)", "405(h)"] and plain
+              and 0 < len(no402) < n_all and not any(re.match(r"^NH\d\d402-", e) for e in no402) and partial_sub == 0
+              and sub_no402 <= sub_all and "funding lines" in shown and back == n_all and src_all_on and progs_after == 4)
+        return (ok, f"buttons={labels} no counters={plain} lines all={n_all} without 402={len(no402)} totals {sub_all}->{sub_no402} "
+                    f"partial totals={partial_sub} {shown!r} source All -> {back} lines (on={src_all_on}) programs All {progs_before}->{progs_after} "
+                    f"ea-not-recognized button={unknown}")
+    attempt("money flow: closeout funding-source buttons (402, 164, 405(b)-(h)) filter lines, All buttons, no counters; grant totals only when whole", closeout_sources)
     def gears_form_opener():
         # a fake GEARS on another origin: a landing page answers after 3.5 s (longer than the old fixed 3 s wait)
         # and selects the session's document; a form shows whichever document the session holds

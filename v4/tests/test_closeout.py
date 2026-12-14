@@ -23,11 +23,11 @@ DATASET = {"schema": 2, "financial": [
     fr("EDUC-2026-ORGA-00001-GR0001", "NH26402-001", 1000.0, 250.0),
     fr("EDUC-2026-ORGA-00001-GR0001", "NH26402-001", 10.0, 0.0),        # same line twice: summed
     fr("EDUC-2026-ORGA-00001-GR0001 ", "NH26405D-002", "500.00", 0),    # trailing space, string amount
-    fr("TRCC-2026-ORGB-00002-MU0002", "NH26405C-700", 300.5, 0.0),
+    fr("TRCC-2026-ORGB-00002-MU0002", "NH26405C-007", 300.5, 0.0),
     fr("EE-2026-ORGC-00003-GR0003", "NH26402-003", 99.0, 0.0),          # other program
     fr("EDUC-2025-ORGA-00004-GR0004", "NH25402-004", 77.0, 0.0),        # other year
 ]}
-K1, K2, K3 = "EDUC-2026-ORGA-00001-GR0001|NH26402-001", "EDUC-2026-ORGA-00001-GR0001|NH26405D-002", "TRCC-2026-ORGB-00002-MU0002|NH26405C-700"
+K1, K2, K3 = "EDUC-2026-ORGA-00001-GR0001|NH26402-001", "EDUC-2026-ORGA-00001-GR0001|NH26405D-002", "TRCC-2026-ORGB-00002-MU0002|NH26405C-007"
 
 
 def publish(dirs):
@@ -83,12 +83,12 @@ def test_one_letter_per_grant_only_when_every_source_has_stars(dirs):
     z = zipfile.ZipFile(io.BytesIO(data))
     assert [n for n in z.namelist() if n.endswith(".docx")] == ["FY26 Closeout Letter TRCC-2026-ORGB-00002-MU0002.docx"]
     text = letter_text(z, "FY26 Closeout Letter TRCC-2026-ORGB-00002-MU0002.docx")
-    for part in ("December 9, 2026", "Org A & B", "Test <Project>", "$300.00", "NH26405C-700", "Oct 1, 2025, to Sept 30, 2026"):
+    for part in ("December 9, 2026", "Org A & B", "Test <Project>", "$300.00", "NH26405C-007", "Oct 1, 2025, to Sept 30, 2026"):
         assert part in text
     assert not closeout.LEFTOVER.search(text)
     rows = list(csv.DictReader(io.StringIO(z.read("FY26 closeout summary.csv").decode("utf-8-sig"))))
     by = {r["EA"]: r for r in rows}
-    assert by["NH26405C-700"]["Status"] == "differs" and by["NH26405C-700"]["Difference Fed"] == "0.50"
+    assert by["NH26405C-007"]["Status"] == "differs" and by["NH26405C-007"]["Difference Fed"] == "0.50"
     assert by["NH26405D-002"]["Status"] == "missing STARS" and by["NH26405D-002"]["Letter"] == ""
     assert by["Grant total (2 sources)"]["STARS Fed Total"] == "" and by["Grant total (2 sources)"]["Status"] == "missing STARS"
     assert json.loads((dirs / "closeout" / f"FY{FY}.log.jsonl").read_text(encoding="utf-8").splitlines()[-1])["action"] == "letters"
@@ -179,3 +179,76 @@ def test_closeout_endpoints(srv):
     assert req(srv, "POST", f"/closeout/{FY}/letters", {"programs": [], "date": "2026-12-09"})[0] == 400
     assert req(srv, "GET", f"/closeout/{FY}/letters")[0] == 405
     assert req(srv, "GET", "/closeout/20x6")[0] == 404
+
+
+def xlsx(rows):
+    """A minimal workbook: row 1 header as shared strings, numbers as plain cells, one formula cell."""
+    strings, sheet = [], []
+    def s(text):
+        strings.append(text); return len(strings) - 1
+    for i, row in enumerate(rows, start=1):
+        cells = []
+        for j, v in enumerate(row):
+            ref = f"{'ABCDEFG'[j]}{i}"
+            if v is None:
+                continue
+            if isinstance(v, str) and v.startswith("="):
+                cells.append(f'<c r="{ref}"><f>{v[1:]}</f><v>12.5</v></c>')     # formula: the saved value is read
+            elif isinstance(v, str):
+                cells.append(f'<c r="{ref}" t="s"><v>{s(v)}</v></c>')
+            else:
+                cells.append(f'<c r="{ref}"><v>{v}</v></c>')
+        sheet.append(f'<row r="{i}">{"".join(cells)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                                      '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                                                 '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f'<sst {ns}>' + "".join(f"<si><t>{closeout.html.escape(t)}</t></si>" for t in strings) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData>{"".join(sheet)}</sheetData></worksheet>')
+    return buf.getvalue()
+
+
+HEAD = ["Document Name", "EA", "Total Reimbursed", "STARS Fed Total ", "STARS Match"]   # trailing space, as in the workbook
+
+
+def test_stars_file_xlsx_and_csv():
+    rows = [["Report title"], HEAD,
+            ["EDUC-2026-ORGA-00001-GR0001", "NH26402-001", 1010, 1010, 250],
+            ["EDUC-2026-ORGA-00001-GR0001", "NH26405D-002", 500, "=C4", None],      # formula fed; blank match
+            ["TRCC-2026-ORGB-00002-MU0002", "NH26405C-007", 300, None, None],       # no STARS amounts
+            ["EDUC-2025-OLD-00009-GR0009", "NH25402-009", 1, 1, 1],                 # other year
+            ["EE-2026-ORGC-00003-GR0003", "NH26402-003", 1, "n/a", 0],               # not an amount
+            ["EDUC-2026-ORGE-00006-GR0006", "NH26402-006", 1, 5, 0],
+            ["EDUC-2026-ORGE-00006-GR0006", "NH26402-006", 1, 6, 0]]                # repeated line
+    r = closeout.read_stars_file("stars.xlsx", xlsx(rows), FY)
+    assert r["values"] == {K1: {"fed": 1010.0, "match": 250.0}, K2: {"fed": 12.5}}
+    assert r["rows"] == 4 and len(r["skipped"]) == 3
+    assert any("not FY2026" in x["reason"] for x in r["skipped"]) and any("not an amount" in x["reason"] for x in r["skipped"])
+    assert sum("neither row loaded" in x["reason"] for x in r["skipped"]) == 1
+    text = "Document Name,EA,STARS Fed Total,STARS Match\n" + "EDUC-2026-ORGA-00001-GR0001,NH26402-001,\"$1,010.00\",0\n"
+    assert closeout.read_stars_file("s.csv", text.encode("utf-8-sig"), FY)["values"] == {K1: {"fed": 1010.0, "match": 0.0}}
+
+
+def test_stars_file_refuses_what_it_cannot_read():
+    with pytest.raises(ValueError, match="columns"):
+        closeout.read_stars_file("s.csv", b"Grant,Amount\nX,1\n", FY)
+    with pytest.raises(ValueError, match="could not be read"):
+        closeout.read_stars_file("s.xlsx", b"not a zip", FY)
+    with pytest.raises(ValueError, match="4 MB"):
+        closeout.read_stars_file("s.csv", b"x" * (closeout.MAX_FILE + 1), FY)
+
+
+def test_stars_file_endpoint_and_the_save_names_its_source(srv, dirs):
+    import base64
+    body = {"name": "stars.csv", "data": base64.b64encode(b"Document Name,EA,STARS Fed Total,STARS Match\n"
+                                                          b"EDUC-2026-ORGA-00001-GR0001,NH26402-001,1010,250\n").decode()}
+    status, _, raw = req(srv, "POST", f"/closeout/{FY}/stars-file", body)
+    assert status == 200 and json.loads(raw)["values"] == {K1: {"fed": 1010.0, "match": 250.0}}
+    assert req(srv, "POST", f"/closeout/{FY}/stars-file", {"name": "x.csv", "data": "%%%"})[0] == 400
+    assert not (dirs / "closeout" / f"FY{FY}.json").exists()          # reading a file stores nothing
+    req(srv, "POST", f"/closeout/{FY}", {"base": None, "stars": {K1: {"fed": 1010, "match": 250}}, "source": "file stars.csv"})
+    log = json.loads((dirs / "closeout" / f"FY{FY}.log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert log["source"] == "file stars.csv"
