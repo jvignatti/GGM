@@ -37,6 +37,8 @@ KEYRING_SERVICE = "ggm-gears"
 
 PAGE_TIMEOUT = 25_000   # ms
 NAV_PAUSE = 3.0         # s after navigation / Search
+NET_WAIT = 30.0         # s between tries while this PC's internet connection is down
+NET_WAIT_TRIES = 10     # then the run ends (and resumes from its saved progress next time)
 DOC_SETTLE = 1.5        # s after each document page
 DEEP_SAVE_EVERY = 25    # documents between store saves
 

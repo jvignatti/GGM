@@ -263,6 +263,18 @@ def test_grant_money_from_invoices_and_flags(m):
     assert [f["eas"] for f in money["flags"] if f["code"] == "fr_duplicate_rows"] == [["NH26402-122", "NH26402-123"]]
 
 
+@pytest.mark.parametrize("gap, flagged", [(0.99, False), (1.00, True), (1.01, True)])
+def test_a_gap_of_exactly_one_dollar_is_flagged(m, gap, flagged):
+    """Whatever order the invoices come in: adding them as floats put an exact $1.00 gap on either side of the limit."""
+    inv = [_inv(f"EDUC-INV-{mon}-2026-T-0000{i}", "Payment Processed", fed)
+           for i, (mon, fed) in enumerate([("Oct", 0.1), ("Nov", 0.2), ("Dec", 1000.3), ("Jan", 4314.53)])]
+    for order in (inv, inv[::-1]):
+        total = round(0.1 + 0.2 + 1000.3 + 4314.53 + gap, 2)
+        fr = [{"EA": "NH26402-100", "Total Monthly": total, "Total Monthly Match": 0.0}]
+        codes = {f["code"] for f in m.grant_money({"program": "EDUC", "fields": {}}, order, fr, [])["flags"]}
+        assert ("fr_mismatch" in codes) is flagged
+
+
 def test_grant_money_blocked_invoices_use_report_and_say_so(m):
     g = {"program": "EDUC", "fields": {}}
     inv = [{"number": "EDUC-INV-Jan-2026-V-00001", "status": "Payment Processed", "buckets": {}}]

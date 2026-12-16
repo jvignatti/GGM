@@ -138,3 +138,29 @@ def test_refresh_parent_panels_links_from_gears_only(m, monkeypatch):
     assert r == {"read": 2, "linked": 1, "still_unlinked": []}
     assert store["g1"]["children"] == {"qtrs": []}          # empty panel: kept, not wiped
     assert store["g2"]["children"]["qtrs"][0]["number"] == "EE-QTR5-2026-Town-00100"
+
+
+def test_mod_summary_keeps_the_fingerprint(m, fixture):
+    """Who last saved each form and what a changed field held before: without the name GGM cannot tell
+    a person's edit from a stamp left by viewing the form."""
+    d = m.parse_mod_summary(fixture("modsum_invoice_ee.html"))
+    b = d["blocks"][0]
+    assert b["by"] == "Test Person"
+    assert b["versions"] == ["1/1/0001 12:00:00 AM", "10/28/2026 10:20:23 PM"]
+    assert all("was" not in f for f in b["fields"])   # blank Version A = the form's first save: nothing to keep
+    html = fixture("modsum_invoice_ee.html").replace(
+        "<td>GrantNumber</td>\n", "<td>GrantNumber</td>\n", 1)
+    changed = m.parse_mod_summary(_with_version_a(html, "GrantNumber", "EE-2026-TestTown-00002-GR9001"))
+    f = next(f for f in changed["blocks"][0]["fields"] if f["name"] == "GrantNumber")
+    assert f["was"] == "EE-2026-TestTown-00002-GR9001" and f["value"] == "EE-2026-TestTown-00002-GR9002"
+
+
+def _with_version_a(html, field, old):
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    for tr in soup.select("div.panel table tbody tr"):
+        tds = tr.find_all("td")
+        if tds and tds[0].get_text(strip=True) == field:
+            tds[1].string = old
+            break
+    return str(soup)

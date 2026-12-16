@@ -12,6 +12,7 @@ from typing import Optional
 
 import keyring
 from playwright.async_api import Page, async_playwright
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from . import config, parse, runs, store
@@ -44,15 +45,43 @@ def _ensure_logged_in(page) -> None:
         raise SessionExpired(f"redirected to login ({page.url.split('?')[0]})")
 
 
+NET_DOWN_RE = re.compile(r"net::ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|NETWORK_IO_SUSPENDED|"
+                         r"CONNECTION_RESET|CONNECTION_CLOSED|NAME_NOT_RESOLVED|ADDRESS_UNREACHABLE)")
+
+
+async def _load(page, url: str) -> None:
+    """page.goto that rides out two live failures (2026-12-15, each ended a deep run): a page that timed out
+    earlier finishing late and interrupting this load (opened again once), and this PC's internet connection
+    dropping (waited out, NET_WAIT_TRIES x NET_WAIT, then raised). Callers still check which document shows."""
+    interrupted, net_tries = False, 0
+    while True:
+        try:
+            await page.goto(url, timeout=config.PAGE_TIMEOUT)
+            return
+        except PlaywrightTimeout:
+            raise
+        except PlaywrightError as exc:
+            if "interrupted by another navigation" in str(exc) and not interrupted:
+                interrupted = True
+                print("[GEARS] a late page interrupted this load -- opening it again")
+                await asyncio.sleep(config.NAV_PAUSE)
+            elif NET_DOWN_RE.search(str(exc)) and net_tries < config.NET_WAIT_TRIES:
+                net_tries += 1
+                print(f"[GEARS] internet connection down -- waiting ({net_tries}/{config.NET_WAIT_TRIES})")
+                await asyncio.sleep(config.NET_WAIT)
+            else:
+                raise
+
+
 async def goto(page, url: str, settle: float) -> None:
     """Navigate, settle, and sign in again once if GEARS dropped the session."""
-    await page.goto(url, timeout=config.PAGE_TIMEOUT)
+    await _load(page, url)
     await asyncio.sleep(settle)
     if _on_login_page(page) and _relogin["sign_in"] and not _relogin["used"]:
         _relogin["used"] = True
         print("[GEARS] signed out mid-run -- signing in again")
         await _relogin["sign_in"](page)
-        await page.goto(url, timeout=config.PAGE_TIMEOUT)
+        await _load(page, url)
         await asyncio.sleep(settle)
     _ensure_logged_in(page)
 
@@ -82,8 +111,23 @@ async def sign_in(page) -> None:
     if await page.locator(VERIFICATION_FIELDS).count():
         raise LoginNeeded("GEARS asked for an extra verification step -- the operator must sign in")
     if _on_login_page(page):
-        raise LoginNeeded("GEARS refused the sign-in -- check the service account credentials")
+        said = await _login_message(page)
+        raise LoginNeeded("GEARS refused the sign-in -- check the service account credentials"
+                          + (f" (GEARS says: {said})" if said else " (GEARS showed no message)"))
     raise LoginNeeded("GEARS asked for an extra verification step -- the operator must sign in")
+
+
+async def _login_message(page) -> str:
+    """GEARS' own words on the login page after a refused sign-in (expired password, locked account,
+    maintenance...), so the operator knows what to fix. Page text only: field values never appear in it."""
+    try:
+        text = await page.evaluate("() => document.body ? document.body.innerText : ''")
+    except Exception:
+        return ""
+    lines = [ln.strip() for ln in (text or "").splitlines()
+             if re.search(r"invalid|incorrect|lock|expire|attempt|disabled|maintenance|unavailable|error|fail|denied|reset",
+                          ln, re.I)]
+    return " | ".join(lines)[:300]
 
 
 async def check_session(page) -> None:

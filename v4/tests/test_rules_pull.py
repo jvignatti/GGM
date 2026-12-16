@@ -20,7 +20,8 @@ CASES = [
     (INV, rec("Program Coordinator In Review"), "Invoice Modifications Required", False, {"full", "history"}),
     (INV, rec("Invoice Modifications Required", following=True), "Invoice Modifications Submitted", False, {"full", "history"}),
     (INV, rec("Program Coordinator In Review", following=True), "Program Administrator In Review", False, {"full", "history"}),
-    (INV, rec("Accounts Payable Processing"), "Payment Processed", False, {"history"}),
+    # reaching paid rereads the amounts: a full read taken earlier may hold draft figures
+    (INV, rec("Accounts Payable Processing"), "Payment Processed", False, {"full", "history"}),
     (INV, rec("Accounts Payable Processing", has_full=False), "Payment Processed", False, {"full", "history"}),
     (INV, None, "Payment Processed", False, {"full", "history"}),
     (INV, rec("Payment Processed", has_history=True, frozen=True), "Payment Processed", False, set()),
@@ -28,7 +29,7 @@ CASES = [
     (QTR, None, "Progress Report In Process", False, set()),
     (QTR, rec("Progress Report In Process", has_full=False), "Progress Report in Review", False, {"full", "history"}),
     (QTR, rec("Progress Report in Review"), "Progress Report Modifications Required", False, {"full", "history"}),
-    (QTR, rec("Progress Report in Review"), "Progress Report Complete", False, {"history"}),
+    (QTR, rec("Progress Report in Review"), "Progress Report Complete", False, {"full", "history"}),
     (GRANT, None, "Application In Review", False, {"history", "full"}),
     (GRANT, rec("Application In Review"), "Review Complete", False, {"history"}),
     (GRANT, rec("Review Complete"), "Agreement Executed", False, {"history", "full"}),

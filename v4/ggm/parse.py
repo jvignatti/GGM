@@ -306,8 +306,10 @@ def _int(text: str) -> int:
 
 
 def parse_mod_summary(html: str) -> dict:
-    """{"doc", "blocks": [{"saved", "fields": [{"name","value","f","r","s","p"}]}]}: `value` is the current
-    saved value; `saved` is when that form was last saved."""
+    """{"doc", "blocks": [{"saved", "by", "versions", "fields": [{"name","value","f","r","s","p"[,"was"]}]}]}:
+    `value` is the current saved value (Version B); `saved` is when that form was last saved and `by` who saved
+    it (GEARS' "Last modified by"); `versions` the two dates GEARS compares; `was` the Version A value, kept only
+    when it is filled and differs (a blank Version A is the form's first save). The fingerprint of an edit."""
     soup = BeautifulSoup(html, "html.parser")
     blocks = []
     for panel in soup.select("div.panel"):
@@ -316,14 +318,21 @@ def parse_mod_summary(html: str) -> dict:
             continue
         on = panel.find("span", string=re.compile(r"^\s*On:"))
         saved = on.get_text(strip=True)[3:].strip() if on else ""
+        by = panel.find("span", string=re.compile(r"^\s*Last modified by:"))
+        heads = [th.get_text(" ", strip=True) for th in table.find_all("th")]
+        versions = [re.sub(r"^Version [AB]\s*-\s*", "", h) for h in heads if re.match(r"Version [AB]\b", h)]
         fields = []
         for tr in table.select("tbody tr"):
             cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
             if len(cells) < 8:
                 continue
-            fields.append({"name": cells[0], "value": cells[2],
-                           "f": _int(cells[4]), "r": _int(cells[5]), "s": _int(cells[6]), "p": _int(cells[7])})
-        blocks.append({"saved": saved, "fields": fields})
+            fld = {"name": cells[0], "value": cells[2],
+                   "f": _int(cells[4]), "r": _int(cells[5]), "s": _int(cells[6]), "p": _int(cells[7])}
+            if cells[1] and cells[1] != cells[2]:
+                fld["was"] = cells[1]
+            fields.append(fld)
+        blocks.append({"saved": saved, "by": by.get_text(strip=True).split(":", 1)[1].strip() if by else "",
+                       "versions": versions, "fields": fields})
     return {"doc": _doc_number(soup), "blocks": blocks}
 
 

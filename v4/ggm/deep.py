@@ -116,8 +116,9 @@ async def capture_forms(page, doc_store: dict) -> int:
     return n
 
 
-async def run_deep(page, limit: Optional[int] = None) -> dict:
-    """Runs against whatever config points at (the caller points it at staging)."""
+async def run_deep(page, limit: Optional[int] = None, forms: bool = True) -> dict:
+    """Runs against whatever config points at (the caller points it at staging). forms=False opens no GEARS
+    form: grants without their own form address keep the landing-page link, and the pass still completes."""
     since = _staged_summary().get("started") if config.DATA_DIR == config.STAGING else None
     stamp = datetime.now(timezone.utc).isoformat()
     await gears.check_session(page)
@@ -160,7 +161,10 @@ async def run_deep(page, limit: Optional[int] = None) -> dict:
                 runs.RUN["org_fetches"] = runs.RUN.get("org_fetches", 0) + 1
         store.save_store(config.ORG_STORE, orgs)
         await read_annual_reports(page)
-        await capture_forms(page, doc_store)
+        if forms:
+            await capture_forms(page, doc_store)
+        else:
+            print("[Deep] form addresses skipped (--no-forms): no GEARS form opened")
         orphans = unlinked_reports(doc_store)
         if orphans:
             relinked = (await refresh_parent_panels(page, doc_store, orphans))["linked"]
@@ -180,13 +184,13 @@ async def run_deep(page, limit: Optional[int] = None) -> dict:
             "dataset": result["file"]}
 
 
-async def deep_staged(page, run_id: str, limit: Optional[int] = None) -> dict:
+async def deep_staged(page, run_id: str, limit: Optional[int] = None, forms: bool = True) -> dict:
     """The deep command: stage, run, and write data/staging/summary.json."""
     summary = prepare_staging(run_id)
     config.set_dirs(config.STAGING, config.STAGING / STAGED_API)
     result = {}
     try:
-        result = await run_deep(page, limit)
+        result = await run_deep(page, limit, forms)
     finally:
         config.set_dirs(config.LIVE_DATA, config.LIVE_API)
         summary.update(ended=datetime.now(timezone.utc).isoformat(), last_run_id=run_id,

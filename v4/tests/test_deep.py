@@ -92,6 +92,19 @@ def test_limited_trial_saves_progress_but_no_snapshot(m, env):
     assert not (env["tmp"] / "snapshots").exists()
 
 
+def test_no_forms_completes_without_opening_a_form(m, env, monkeypatch):
+    """Opening a GEARS form can stamp a save under the viewer: --no-forms finishes the pass without them."""
+    opened = []
+
+    async def capture_forms(page, doc_store):
+        opened.append(1)
+    monkeypatch.setattr(deep, "capture_forms", capture_forms)
+    assert asyncio.run(deep.deep_staged(None, "run-20261205T120000Z", forms=False))["complete"] is True
+    assert opened == []
+    assert asyncio.run(deep.deep_staged(None, "run-20261205T130000Z"))["complete"] is True
+    assert opened == [1]
+
+
 def test_session_loss_keeps_what_was_pulled(m, env):
     env["state"]["raise_after"] = 2
     with pytest.raises(gears.SessionExpired):

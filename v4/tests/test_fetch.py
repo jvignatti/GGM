@@ -91,3 +91,73 @@ def test_page_timeout_is_a_failed_document_not_a_crash(m, fixture, no_settle):
     doc = asyncio.run(m.fetch_document(page, "EE-INV-Jul-2026-TestTown-00099", LANDING, {"full", "history"}))
     assert doc is None
     assert page.visits.count(LANDING) == 2
+
+
+def test_late_page_interrupting_the_next_load_is_retried_not_a_crash(m, fixture, no_settle):
+    """A page that timed out can finish loading late and interrupt the next goto (live 2026-12-15: it ended a
+    deep run 390 documents in). The interrupted load is opened again; one stray page must not end the run."""
+    from playwright.async_api import Error as PlaywrightError
+    number = "EE-INV-Jul-2026-TestTown-00099"
+
+    class LateNavPage(FakePage):
+        interrupted = False
+
+        async def goto(self, url, timeout=None):
+            if not LateNavPage.interrupted:
+                LateNavPage.interrupted = True
+                self.visits.append(url)
+                raise PlaywrightError(f'Page.goto: Navigation to "{url}" is interrupted by another navigation to "x"')
+            await super().goto(url, timeout)
+
+    page = LateNavPage(_routes(fixture, number))
+    doc = asyncio.run(m.fetch_document(page, number, LANDING, {"full", "history"}))
+    assert doc is not None and doc["history"]
+    assert page.visits[:2] == [LANDING, LANDING]
+
+
+def test_other_navigation_errors_still_raise(m, no_settle):
+    from playwright.async_api import Error as PlaywrightError
+
+    class BrokenPage(FakePage):
+        async def goto(self, url, timeout=None):
+            raise PlaywrightError("Page.goto: net::ERR_CERT_AUTHORITY_INVALID")
+
+    with pytest.raises(PlaywrightError):
+        asyncio.run(m.fetch_document(BrokenPage({}), "EE-INV-Jul-2026-TestTown-00099", LANDING, {"full"}))
+
+
+def test_short_internet_drop_waits_and_goes_on(m, fixture, no_settle, monkeypatch):
+    """Live 2026-12-15: the PC lost its connection for a moment and the deep run ended. A dropped connection is
+    waited out (up to config.NET_WAIT_TRIES tries), then the document is read as usual."""
+    from playwright.async_api import Error as PlaywrightError
+    from ggm import config
+    monkeypatch.setattr(config, "NET_WAIT", 0)
+    number = "EE-INV-Jul-2026-TestTown-00099"
+
+    class OfflinePage(FakePage):
+        drops = 3
+
+        async def goto(self, url, timeout=None):
+            if OfflinePage.drops:
+                OfflinePage.drops -= 1
+                raise PlaywrightError(f"Page.goto: net::ERR_INTERNET_DISCONNECTED at {url}")
+            await super().goto(url, timeout)
+
+    doc = asyncio.run(m.fetch_document(OfflinePage(_routes(fixture, number)), number, LANDING, {"full", "history"}))
+    assert doc is not None and doc["history"]
+
+
+def test_a_long_outage_still_ends_the_run(m, no_settle, monkeypatch):
+    from playwright.async_api import Error as PlaywrightError
+    from ggm import config
+    monkeypatch.setattr(config, "NET_WAIT", 0)
+
+    class DeadPage(FakePage):
+        async def goto(self, url, timeout=None):
+            self.visits.append(url)
+            raise PlaywrightError("Page.goto: net::ERR_INTERNET_DISCONNECTED")
+
+    page = DeadPage({})
+    with pytest.raises(PlaywrightError):
+        asyncio.run(m.fetch_document(page, "EE-INV-Jul-2026-TestTown-00099", LANDING, {"full"}))
+    assert len(page.visits) == config.NET_WAIT_TRIES + 1

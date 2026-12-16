@@ -69,7 +69,7 @@ def decide_pull(kind: str, prior: Optional[dict], status: str, renamed: bool = F
         return set()
     prior_rank = _rank(kind, prior_status)
     if _is_done(kind, status):
-        return {"history"} if prior.get("has_full") else both
+        return both   # final amounts: an earlier full read may hold draft figures (seen live)
     if rank < prior_rank or prior.get("following"):
         return both
     if prior_rank == 0 and rank >= 1:
@@ -469,7 +469,7 @@ MATCH_PROVIDED = {"EE": ("CashMatch", "InKindMatch"), "EDUC": ("HardMatch", "Sof
 MATCH_REQUIRED = {"EE": "MatchAmt", "EDUC": "ReqMatch", "TRCC": "ReqMatch"}
 NOT_SUBMITTED_RE = re.compile(r"in process|modifications required", re.I)
 INV_MONTHS = ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Ext"]
-MONEY_TOLERANCE = 1.00   # dollars: rounding between GEARS screens
+MONEY_TOLERANCE = 1.00   # dollars: a smaller gap is rounding between GEARS screens; this much or more is flagged
 FIN_MONTHS = ["October", "November", "December", "January", "February", "March",
               "April", "May", "June", "July", "August", "September"]
 # DRE prefixes its invoice cells (lblBgtSalariesDRE, monCPESalariesDRE, lblCPEFedShare); one pattern serves all.
@@ -522,6 +522,11 @@ def _fr_duplicates(rows: list[dict]) -> list[list[str]]:
     return [eas for eas in seen.values() if len(eas) > 1]
 
 
+def _off(a: float, b: float) -> bool:
+    """Compared in whole cents: float noise must not decide a gap of exactly MONEY_TOLERANCE."""
+    return round(abs(a - b), 2) >= MONEY_TOLERANCE
+
+
 def grant_money(g: dict, invoices: list[dict], fr_rows: list[dict], fain_rows: list[dict]) -> dict:
     """fr_rows: ALL Financial Report rows of the grant (summed, never the first)."""
     f, prog = g.get("fields") or {}, g.get("program", "")
@@ -564,7 +569,7 @@ def grant_money(g: dict, invoices: list[dict], fr_rows: list[dict], fain_rows: l
                       f"(GEARS error or no federal-share figure): the readable {len(submitted) - len(unreadable)} "
                       f"claim ${claimed:,.2f}; the full claimed amount is not known from invoices",
                       "numbers": unreadable, "known_invoices": round(claimed, 2)})
-    if submitted and not unreadable and fr_spent is not None and abs(claimed - fr_spent) > MONEY_TOLERANCE:
+    if submitted and not unreadable and fr_spent is not None and _off(claimed, fr_spent):
         flags.append({"code": "fr_mismatch", "text": f"Financial Report ${fr_spent:,.2f} vs invoices ${claimed:,.2f}",
                       "fr": round(fr_spent, 2), "invoices": round(claimed, 2)})
     if not submitted and fr_spent:
@@ -574,11 +579,11 @@ def grant_money(g: dict, invoices: list[dict], fr_rows: list[dict], fain_rows: l
         flags.append({"code": "fr_duplicate_rows", "text": f"Financial Report lists identical amounts under "
                       f"{' and '.join(eas)}", "eas": eas})
     if prog in MATCH_PROVIDED and submitted and not unreadable and fr_match is not None \
-            and abs(provided - fr_match) > MONEY_TOLERANCE:
+            and _off(provided, fr_match):
         flags.append({"code": "match_fr_mismatch", "text": f"Match: Financial Report ${fr_match:,.2f} vs "
                       f"invoices ${provided:,.2f}", "fr": round(fr_match, 2), "invoices": round(provided, 2)})
     if None not in (fed_field, match_committed, total_project) \
-            and abs(fed_field + match_committed - total_project) > MONEY_TOLERANCE:
+            and _off(fed_field + match_committed, total_project):
         flags.append({"code": "fields_inconsistent", "text": f"Agreement: federal ${fed_field:,.2f} + match "
                       f"${match_committed:,.2f} is not the total project ${total_project:,.2f}"})
 

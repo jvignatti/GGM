@@ -60,12 +60,12 @@ def _update() -> tuple:
     return "ok", 0, ""
 
 
-def _deep(limit) -> tuple:
+def _deep(limit, forms=True) -> tuple:
     runs.RUN["staged"] = True
 
     async def go():
         async with gears.open_session() as page:
-            return await deep.deep_staged(page, runs.RUN["id"], limit)
+            return await deep.deep_staged(page, runs.RUN["id"], limit, forms)
     result = asyncio.run(go())
     if not result["complete"]:
         print("[Deep] staged pass incomplete: run deep again to finish it before apply")
@@ -102,6 +102,7 @@ def main(argv=None) -> int:
     sub.add_parser("update", parents=[trig], help="read every change in GEARS, then build and publish")
     d = sub.add_parser("deep", parents=[trig], help="full re-read into data/staging (never publishes)")
     d.add_argument("--limit", type=int, default=None, help="read at most N documents (testing)")
+    d.add_argument("--no-forms", action="store_true", help="open no GEARS form (opening one can record a save)")
     sub.add_parser("apply", parents=[trig], help="publish the staged deep run")
     sub.add_parser("build", parents=[trig], help="offline rebuild + publish from the current stores")
     e = sub.add_parser("seed-export", help="zip everything an update needs to continue")
@@ -117,7 +118,7 @@ def main(argv=None) -> int:
     if args.command == "update":
         return _tracked("update", args.trigger, _update)
     if args.command == "deep":
-        return _tracked("deep", args.trigger, lambda: _deep(args.limit))
+        return _tracked("deep", args.trigger, lambda: _deep(args.limit, not args.no_forms))
     if args.command == "apply":
         return _tracked("apply", args.trigger, _apply)
     if args.command == "build":
